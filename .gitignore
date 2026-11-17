@@ -161,6 +161,12 @@ ENV/
 env.bak/
 venv.bak/
 
+annotated_palm.jpg
+left-mine.jpeg
+right-mine.jpeg
+test_prediction.py
+test_feature_analysis.py
+
 # Spyder project settings
 .spyderproject
 .spyproject

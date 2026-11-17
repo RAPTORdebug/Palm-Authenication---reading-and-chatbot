@@ -1,20 +1,20 @@
 import base64
 import os
 import tempfile
+
 import cv2 as cv
 import numpy as np
+
 from flask import Flask, jsonify, request, send_from_directory
 
-from modules.feature_detection import feature_detection
+from modules.main_pipeline import main_pipeline
 
 app = Flask(__name__, static_folder="static")
 
 def to_data_uri(img):
     """Convert an OpenCV image array into a Base64 image URI."""
-    if img is None:
-        return None
 
-    if not isinstance(img, np.ndarray):
+    if img is None or not isinstance(img, np.ndarray):
         return None
 
     if img.dtype != np.uint8:
@@ -29,11 +29,13 @@ def to_data_uri(img):
         return None
 
     encoded = base64.b64encode(buf).decode("utf-8")
+
     return f"data:image/png;base64,{encoded}"
 
 
 def make_json_safe(obj):
-    """Convert NumPy values into standard JSON-compatible Python values."""
+    """Convert NumPy values into JSON-compatible values."""
+
     if isinstance(obj, dict):
         return {
             key: make_json_safe(value)
@@ -41,7 +43,10 @@ def make_json_safe(obj):
         }
 
     if isinstance(obj, (list, tuple)):
-        return [make_json_safe(value) for value in obj]
+        return [
+            make_json_safe(value)
+            for value in obj
+        ]
 
     if isinstance(obj, np.ndarray):
         return obj.tolist()
@@ -51,18 +56,16 @@ def make_json_safe(obj):
 
     return obj
 
-
 @app.get("/")
 def index():
     return send_from_directory(
         app.root_path,
-        "palm-lab-paper.html"
+        "palm-lab.html"
     )
 
-
-@app.post("/modules/feature_detection")
+# palm feature detection api
+@app.post("/modules/main_pipeline")
 def detect():
-
     left = request.files.get("left")
     right = request.files.get("right")
 
@@ -80,38 +83,51 @@ def detect():
         left.save(lp)
         right.save(rp)
 
-        val, results = feature_detection(lp, rp)
+        val, results = main_pipeline(lp, rp)
 
-    # Return detailed validation errors if validation or detection fails.
     if not val:
         return jsonify(
             success=False,
             error=make_json_safe(results)
-        ), 200
+        ), 400
 
-    # Convert preprocessing images into Base64 image URIs.
-    pre = {
+    # Retrieve preprocessing results
+    preprocessing_results = {
         stage: {
-            "left": to_data_uri(l),
-            "right": to_data_uri(r)
+            "left": to_data_uri(images[0]),
+            "right": to_data_uri(images[1])
         }
-        for stage, (l, r) in results["preprocessing"].items()
+        for stage, images in results["preprocessing"].items()
     }
 
-    # Convert feature images into Base64 image URIs.
-    # Exclude point-coordinate data from the image conversion.
-    feats = {
-        name: to_data_uri(img)
-        for name, img in results["features"].items()
-        if not name.endswith("_points")
+    # Retrieve feature results
+    features = results["features"]
+
+    annotated_images = {
+        "left": to_data_uri(features["left_annotated"]),
+        "right": to_data_uri(features["right_annotated"])
     }
 
-    # Return the converted images, NOT the original NumPy arrays.
+    # Original YOLO predictions
+    palm_features = {
+        "left_palm": features["left_features"],
+        "right_palm": features["right_features"]
+    }
+
+    # Calculated geometric characteristics
+    palm_analysis = {
+        "left_palm": features["left_analysis"],
+        "right_palm": features["right_analysis"]
+    }
+
     return jsonify(
         success=True,
-        preprocessing=pre,
-        features=feats
+        preprocessing=preprocessing_results,
+        annotated_images=annotated_images,
+        palm_features=make_json_safe(palm_features),
+        palm_analysis=make_json_safe(palm_analysis)
     )
+
 
 if __name__ == "__main__":
     app.run(debug=True,use_reloader=False)
