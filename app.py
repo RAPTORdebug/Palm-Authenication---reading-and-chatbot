@@ -6,10 +6,11 @@ import cv2 as cv
 import numpy as np
 
 from flask import Flask, jsonify, request, send_from_directory
-
+from llm.src.report_generator import ReportGenerator
 from modules.main_pipeline import main_pipeline
 
 app = Flask(__name__, static_folder="static")
+report_generator = None
 
 def to_data_uri(img):
     """Convert an OpenCV image array into a Base64 image URI."""
@@ -119,13 +120,31 @@ def detect():
         "left_palm": features["left_analysis"],
         "right_palm": features["right_analysis"]
     }
+    # Generate AI palm reading report
+    global report_generator
+    palm_report = None
+    report_error = None
+    try:
+        if report_generator is None:
+            report_generator = ReportGenerator()
+
+        palm_report = report_generator.generate_report(
+            features["left_analysis"],
+            features["right_analysis"]
+        )
+
+    except Exception as e:
+        palm_report = None
+        report_error = str(e)
 
     return jsonify(
         success=True,
         preprocessing=preprocessing_results,
         annotated_images=annotated_images,
         palm_features=make_json_safe(palm_features),
-        palm_analysis=make_json_safe(palm_analysis)
+        palm_analysis=make_json_safe(palm_analysis),
+        palm_report=palm_report,
+        report_error=report_error if palm_report is None else None
     )
 
 

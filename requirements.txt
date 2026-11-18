@@ -8,4 +8,11 @@ mediapipe==0.10.21
 scikit-image
 # segmentation-models-pytorch
 ultralytics
--e . 
+langchain
+langchain-community
+pypdf
+cryptography
+langchain-text-splitters
+sentence-transformers
+faiss-cpu
+langchain-groq
