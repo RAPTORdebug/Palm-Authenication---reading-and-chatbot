@@ -15,4 +15,5 @@ cryptography
 langchain-text-splitters
 sentence-transformers
 faiss-cpu
-langchain-groq
+# langchain-groq
+langchain-google-genai

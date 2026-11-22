@@ -1,14 +1,9 @@
 from llm.src.search_rag import RAGSearch
 from llm.src.prompts import PALM_ANALYSIS_PROMPT
-
-
 class ReportGenerator:
-
     def __init__(self, rag_search=None):
-
         if rag_search is None:
             rag_search = RAGSearch()
-
         self.rag = rag_search
 
     def generate_report(self, left_analysis, right_analysis):
@@ -18,11 +13,31 @@ class ReportGenerator:
             "right_palm": right_analysis
         }
 
+        # retreival of all the knowledge for palm lines and broader themes
         queries = [
+            # Traditional line interpretations
             "Traditional palmistry interpretations of the heart line",
             "Traditional palmistry interpretations of the head line",
             "Traditional palmistry interpretations of the life line",
-            "Traditional palmistry interpretations of the fate line"
+            "Traditional palmistry interpretations of the fate line",
+
+            # Personality
+            "Personality traits and character interpretations in traditional palmistry",
+
+            # Career
+            "Career profession occupation and work-related interpretations in palmistry",
+
+            # Financial themes
+            "Wealth money financial success prosperity and fortune interpretations in palmistry",
+
+            # Relationships
+            "Love marriage relationships emotional nature and compatibility interpretations in palmistry",
+
+            # Future-oriented themes
+            "Traditional palmistry interpretations concerning future events life direction and destiny",
+
+            # Left and right palm
+            "Differences between left and right hand interpretations in traditional palmistry"
         ]
 
         context_parts = []
@@ -43,11 +58,23 @@ class ReportGenerator:
                     text = metadata.get("text", "")
                     source = metadata.get("source", {})
 
-                    context_parts.append(
-                        f"Source: {source}\n{text}"
-                    )
+                    if text.strip():
+
+                        context_parts.append(
+                            f"Query: {query}\n"
+                            f"Source: {source}\n"
+                            f"Content: {text}"
+                        )
+
+        # Remove duplicate passages
+        context_parts = list(dict.fromkeys(context_parts))
 
         context = "\n\n".join(context_parts)
+
+        if not context.strip():
+            raise ValueError(
+                "No relevant palmistry knowledge was retrieved."
+            )
 
         prompt = f"""
 {PALM_ANALYSIS_PROMPT}
@@ -59,11 +86,23 @@ PALM FEATURES:
 RETRIEVED KNOWLEDGE:
 
 {context}
+
+Generate the complete palm reading report following
+the required output format.
 """
 
         response = self.rag.llm.invoke(prompt)
 
-        return response.content
+        content = response.content
+
+        if isinstance(content, list):
+            content = "\n".join(
+                block.get("text", "")
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            )
+
+        return content
 
 
 if __name__ == "__main__":
@@ -135,5 +174,5 @@ if __name__ == "__main__":
         right_analysis
     )
 
-    print("\n========== GENERATED REPORT ==========\n")
+    print("\nGENERATED REPORT\n")
     print(report)

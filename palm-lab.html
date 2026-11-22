@@ -122,26 +122,37 @@ figcaption::before{content:"└─ ";color:var(--accent)}
 /* ---- report document (on screen and in the PDF) ---- */
 .doc{font:1em/1.65 var(--serif);color:var(--ink);background:#fffdf8;border:1px solid var(--rule-strong);border-radius:3px;padding:clamp(1.3rem,4vw,2.4rem);
   box-shadow:0 1px 0 rgba(26,24,20,.03),0 .5rem 1.4rem rgba(26,24,20,.05)}
-.doc.pdf{width:700px;font-size:15px;padding:0;border:0;border-radius:0;box-shadow:none;background:#fff}
+/* FIX: the PDF doc must fill (never exceed) html2pdf's container, which is exactly the
+   printable page width (A4 210mm minus 2 x 14mm margins = 182mm). A fixed 700px was
+   ~12px wider than that, so the right edge of every line was clipped. */
+.doc.pdf{width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:visible;font-size:15px;padding:0 5mm;border:0;border-radius:0;box-shadow:none;background:#fff;
+  /* FIX 2: html2canvas draws text with canvas metrics, so make the browser lay text out the
+     same way (fractional advances, no OpenType numerals/ligature tweaks canvas can't apply).
+     Without this, lines that wrap near full width are drawn a few px wider than measured
+     and get cut by the canvas edge. The 5mm side padding is a safety gutter for any
+     leftover drift (kept in sync with PDF_PAD_MM in the script). */
+  text-rendering:geometricPrecision;font-kerning:normal;font-feature-settings:normal;font-variant-numeric:normal}
+.doc.pdf *{min-width:0;max-width:100%;box-sizing:border-box}
 .doc-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1.5rem;padding-bottom:1.1em;margin-bottom:1.5em;border-bottom:4px double var(--rule-strong)}
 .doc .doc-title{margin:0;font-size:2.3em;line-height:1.05;font-weight:600;letter-spacing:-.015em}
 .doc .doc-sub{margin:.55em 0 0;max-width:none;font:.8em var(--mono);color:var(--muted)}
 .doc-orn{flex:none;display:block;width:5.2em;height:3.5em}
 .doc-orn svg{display:block;width:100%;height:100%}
 .doc .lead{margin:0 0 1.6em;padding:.15em 0 .15em 1em;border-left:3px solid var(--accent);max-width:none;font:italic 400 1.15em/1.55 var(--serif);color:var(--ink-dim)}
-.doc p{margin:0 0 .8em;max-width:none;color:var(--ink-2)}
+.doc p{margin:0 0 .8em;max-width:none;color:var(--ink-2);overflow-wrap:anywhere}
 .sec{padding:1.2em 0 .5em}
 .sec+.sec{border-top:1px solid var(--rule)}
 .sec-h{display:flex;align-items:center;gap:.7em;margin:0 0 .75em}
 .sec-h::before{content:"";flex:none;width:.5em;height:.5em;background:var(--accent);transform:rotate(45deg)}
 .doc .sec-h h3{margin:0;font-size:1.3em;font-weight:600;line-height:1.25}
 .chip{display:inline-block;padding:.1em .55em;border:1px solid var(--rule-strong);border-radius:2px;color:var(--accent);background:var(--accent-soft);font:.72em var(--mono);letter-spacing:.04em}
-.kv{display:grid;grid-template-columns:9.5em 1fr;gap:1.2em;padding:.6em 0;border-bottom:1px dotted var(--rule-strong)}
+/* FIX: minmax(0,1fr) lets the value column shrink and wrap instead of overflowing */
+.kv{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:1.2em;padding:.6em 0;border-bottom:1px dotted var(--rule-strong)}
 .sec>.kv:last-child{border-bottom:0}
-.kv-k{font-weight:600;color:var(--accent)}
-.kv-v{color:var(--ink-2)}
+.kv-k{font-weight:600;color:var(--accent);overflow-wrap:anywhere}
+.kv-v{color:var(--ink-2);overflow-wrap:anywhere}
 .doc ul{list-style:none;margin:0 0 .9em;padding:0}
-.doc li{position:relative;margin:.4em 0;padding-left:1.2em;color:var(--ink-2)}
+.doc li{position:relative;margin:.4em 0;padding-left:1.2em;color:var(--ink-2);overflow-wrap:anywhere}
 .doc li::before{content:"";position:absolute;left:.15em;top:.72em;width:.38em;height:.38em;border-radius:50%;background:var(--accent)}
 .tbl-wrap{overflow-x:auto;margin:0 0 1em;border:1px solid var(--rule-strong);border-radius:3px}
 .doc table{width:100%;border-collapse:collapse;font-size:.92em;font-variant-numeric:tabular-nums}
@@ -159,6 +170,17 @@ figcaption::before{content:"└─ ";color:var(--accent)}
 @media (max-width:560px){.doc:not(.pdf) .kv{grid-template-columns:1fr;gap:.1em}.doc:not(.pdf) .doc-orn{display:none}}
 .report-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem 1rem;margin-top:1.25rem}
 .report-actions .msg{margin:0}
+/* report-generating loader */
+.rep-load{display:flex;flex-direction:column;gap:.8rem;padding:1rem 1.05rem 1.1rem;background:var(--paper-2);border:1px solid var(--rule);border-radius:4px}
+.rep-load-top{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem 1rem;flex-wrap:wrap;font:.88rem var(--mono);color:var(--ink-dim)}
+.rep-step::after{content:"";display:inline-block;width:3ch;text-align:left;animation:dots 1.2s steps(1) infinite}
+.rep-time{color:var(--muted);font-size:.78rem}
+.bar{position:relative;height:.5rem;overflow:hidden;border:1px solid var(--rule-strong);border-radius:3px;background:#fdfcf7}
+.bar::before{content:"";position:absolute;top:0;bottom:0;left:0;width:35%;background:var(--accent);border-radius:2px;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+.rep-note{margin:0;max-width:none;color:var(--muted);font:.78rem var(--mono)}
+.rep-fail{display:flex;flex-direction:column;align-items:flex-start;gap:.8rem}
+.rep-fail .msg{margin:0}
 .feature-json{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28rem;overflow:auto;margin:0;padding:.85rem;background:#fdfcf7;
   border:1px solid var(--rule);border-radius:3px;color:var(--ink-2);font:.76rem/1.5 var(--mono)}
 
@@ -174,6 +196,59 @@ dialog img{display:block;max-width:min(92vw,760px);max-height:78vh;width:auto;he
 .status-tag{padding:.05rem .5rem;border-radius:2px;background:var(--accent-soft);color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:.08em}
 .status-sep{color:var(--rule-strong)}
 
+/* ---- chat widget ---- */
+.pc-launcher{position:fixed;right:1rem;bottom:3.5rem;z-index:50;width:3.4rem;height:3.4rem;border-radius:50%;
+  border:1px solid var(--accent-dim);background:var(--accent);color:var(--paper);cursor:pointer;
+  display:grid;place-items:center;box-shadow:0 .5rem 1.4rem rgba(26,24,20,.28);transition:transform .16s,background .16s,opacity .16s}
+.pc-launcher:hover,.pc-launcher:focus-visible{background:var(--accent-dim);transform:translateY(-2px);outline:none}
+.pc-launcher:focus-visible{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--accent)}
+.pc-launcher svg{width:1.55rem;height:1.55rem}
+.pc-launcher.pc-hide{opacity:0;pointer-events:none;transform:scale(.8)}
+
+.pc-panel{position:fixed;right:1rem;bottom:3.5rem;z-index:51;display:flex;flex-direction:column;overflow:hidden;
+  width:380px;height:520px;max-width:calc(100vw - 2rem);
+  background:#fdfcf7;border:1px solid var(--rule-strong);border-radius:5px;color:var(--ink);
+  box-shadow:0 1.5rem 3.5rem rgba(26,24,20,.28);
+  transform-origin:100% 100%;transform:scale(.92);opacity:0;visibility:hidden;
+  transition:transform .18s ease,opacity .18s ease,visibility 0s .18s}
+.pc-panel.pc-open{transform:none;opacity:1;visibility:visible;transition:transform .18s ease,opacity .18s ease}
+.pc-panel.pc-resizing{transition:none;user-select:none}
+
+.pc-bar{flex:none;display:flex;align-items:center;gap:.6rem;padding:0 .45rem 0 .85rem;height:2.1rem;background:var(--chrome);border-bottom:1px solid var(--rule)}
+.pc-dots{display:flex;gap:.35rem}
+.pc-dots i{width:.55rem;height:.55rem;border-radius:50%;box-shadow:0 0 0 .5px rgba(0,0,0,.12) inset}
+.pc-dots i:nth-child(1){background:var(--red)}
+.pc-dots i:nth-child(2){background:var(--yellow)}
+.pc-dots i:nth-child(3){background:var(--green)}
+.pc-title{flex:1;min-width:0;font:.78rem var(--mono);color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-ico{flex:none;height:1.5rem;min-width:1.5rem;padding:0 .35rem;border:1px solid var(--rule-strong);border-radius:3px;background:transparent;color:var(--ink-dim);font:.72rem/1 var(--mono);cursor:pointer}
+.pc-ico:hover,.pc-ico:focus-visible{background:var(--accent-soft);color:var(--accent);border-color:var(--accent);outline:none}
+
+.pc-log{flex:1;min-height:0;overflow-y:auto;padding:1rem .95rem;display:flex;flex-direction:column;gap:.7rem;scroll-behavior:smooth}
+.pc-msg{max-width:86%;padding:.55rem .8rem;border-radius:4px;font-size:.95rem;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.pc-msg.bot{align-self:flex-start;background:var(--paper-2);border:1px solid var(--rule);color:var(--ink-2)}
+.pc-msg.user{align-self:flex-end;background:var(--accent);color:var(--paper)}
+.pc-msg.err{align-self:flex-start;background:transparent;border:1px dashed var(--accent);color:var(--accent);font:.82rem var(--mono)}
+.pc-typing{display:inline-flex;gap:.25rem;align-items:center;height:1.1rem}
+.pc-typing i{width:.38rem;height:.38rem;border-radius:50%;background:var(--muted);animation:pcb 1s infinite}
+.pc-typing i:nth-child(2){animation-delay:.15s}.pc-typing i:nth-child(3){animation-delay:.3s}
+@keyframes pcb{0%,60%,100%{opacity:.3}30%{opacity:1}}
+
+.pc-form{flex:none;display:flex;align-items:flex-end;gap:.5rem;padding:.65rem .75rem;border-top:1px solid var(--rule);background:var(--paper-2)}
+.pc-input{flex:1;min-width:0;resize:none;max-height:7.5rem;padding:.5rem .6rem;border:1px solid var(--rule-strong);border-radius:3px;background:#fdfcf7;color:var(--ink);font:.95rem/1.4 var(--serif)}
+.pc-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.pc-send{flex:none;border:1px solid var(--accent);border-radius:3px;padding:.5rem .8rem;background:transparent;color:var(--accent);font:.85rem var(--mono);cursor:pointer;transition:background .14s,color .14s}
+.pc-send:hover,.pc-send:focus-visible{background:var(--accent);color:var(--paper);outline:none}
+.pc-send:disabled{opacity:.5;cursor:default;background:transparent;color:var(--accent)}
+
+/* resize handles: top, left, top-left corner */
+.pc-rz{position:absolute;z-index:3;touch-action:none}
+.pc-rz.n{top:-3px;left:12px;right:0;height:8px;cursor:ns-resize}
+.pc-rz.w{left:-3px;top:12px;bottom:0;width:8px;cursor:ew-resize}
+.pc-rz.nw{top:-3px;left:-3px;width:16px;height:16px;cursor:nwse-resize}
+.pc-rz.nw::after{content:"";position:absolute;top:5px;left:5px;width:7px;height:7px;border-top:2px solid var(--rule-strong);border-left:2px solid var(--rule-strong)}
+.pc-rz.nw:hover::after{border-color:var(--accent)}
+
 @media (max-width:860px){.pipe-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.pipe-cell::after{display:none!important}}
 @media (max-width:720px){.uploads{grid-template-columns:1fr}}
 @media (max-width:560px){
@@ -183,15 +258,18 @@ dialog img{display:block;max-width:min(92vw,760px);max-height:78vh;width:auto;he
   .cards.g2{grid-template-columns:1fr}
   .status-bar{font-size:.68rem;padding:.45rem .8rem}
   .status-right{display:none}
+  .pc-launcher,.pc-panel{bottom:4.5rem}
+  .pc-panel{right:.5rem;max-width:calc(100vw - 1rem)}
+  .pc-rz{display:none}
 }
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}h1 .cursor{animation:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}h1 .cursor{animation:none;opacity:1}.bar::before{animation:none;width:100%;opacity:.35}}
 
 </style>
 </head>
 <body>
 <header class="site-header">
   <a class="brand" href="#top">palm-lab</a>
-  <nav><a href="#upload" id="nav-upload" aria-current="page">upload</a><a href="#results" id="nav-results">results</a></nav>
+  <nav><a href="#upload" id="nav-upload" aria-current="page">upload</a><a href="#results-report" id="nav-results">results</a></nav>
 </header>
 
 <main id="top">
@@ -235,6 +313,31 @@ dialog img{display:block;max-width:min(92vw,760px);max-height:78vh;width:auto;he
   <div id="results"></div>
 </main>
 
+<!-- chat widget -->
+<button class="pc-launcher" id="pc-launcher" type="button" aria-label="Open chat" aria-expanded="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 11.5h7M8.5 14.5h4"/></svg>
+</button>
+
+<section class="pc-panel" id="pc-panel" role="dialog" aria-label="Chat">
+  <div class="pc-rz n" data-dir="n"></div>
+  <div class="pc-rz w" data-dir="w"></div>
+  <div class="pc-rz nw" data-dir="nw"></div>
+
+  <div class="pc-bar">
+    <div class="pc-dots"><i></i><i></i><i></i></div>
+    <span class="pc-title">palm-guide</span>
+    <button class="pc-ico" id="pc-clear" type="button" title="Clear conversation">clear</button>
+    <button class="pc-ico" id="pc-close" type="button" aria-label="Close chat">x</button>
+  </div>
+
+  <div class="pc-log" id="pc-log" role="log" aria-live="polite"></div>
+
+  <form class="pc-form" id="pc-form">
+    <textarea class="pc-input" id="pc-input" rows="1" maxlength="2000" placeholder="Ask about your palm reading…" aria-label="Message"></textarea>
+    <button class="pc-send" id="pc-send" type="submit">send</button>
+  </form>
+</section>
+
 <div class="status-bar">
   <div class="status-left">
     <span class="status-tag" id="tag">idle</span><span class="status-sep">·</span><span id="stmsg">awaiting images</span>
@@ -254,7 +357,20 @@ dialog img{display:block;max-width:min(92vw,760px);max-height:78vh;width:auto;he
    Keep MAX_MB in sync with Flask's MAX_CONTENT_LENGTH. */
 const API_URL = "/modules/main_pipeline";
 const MAX_MB = 10;
-const TIMEOUT_MS = 120000;
+// const TIMEOUT_MS = 120000;
+const TIMEOUT_MS = 600000;
+
+/* Step 2 of the pipeline: the report is requested separately so the detection
+   results can be shown immediately. POST JSON -> { success: true, palm_report }.
+   See the backend note in the chat for the matching Flask route. */
+const REPORT_API_URL = "/modules/report_generator";
+const REPORT_TIMEOUT_MS = 600000;
+
+/* PDF page geometry (mm). The report is laid out at exactly the printable width. */
+const PDF_PAD_MM = 5;                           /* side gutter inside the report; keep in sync with .doc.pdf padding */
+const PDF_MARGIN = [14, 10, 18, 10];            /* top, left, bottom, right */
+const PDF_PAGE_W = 210;                         /* A4 */
+const PDF_INNER_W = PDF_PAGE_W - PDF_MARGIN[1] - PDF_MARGIN[3]; /* 182mm */
 
 const $ = id => document.getElementById(id);
 const el = (t, c, txt) => {const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e};
@@ -324,6 +440,7 @@ dlg.addEventListener('click', e => {if (e.target === dlg) dlg.close()});
 
 /* rendering */
 let rendered = 0;
+let runId = 0, reportCtl = null; /* lets a new run cancel/ignore an older report request */
 function fig(src, title, cap){
   const f = el('figure'), i = el('img');
   i.src = src; i.alt = title; i.loading = 'lazy'; i.onclick = () => openBox(src, title);
@@ -526,14 +643,24 @@ async function downloadPdf(report, btn, note){
   }
   btn.disabled = true; btn.textContent = 'building pdf';
   const holder = el('div');
-  holder.style.cssText = 'position:absolute;left:-99999px;top:0';
+  /* FIX: the off-screen holder is exactly the printable width, so the document is
+     measured at the same width html2pdf will render it at. */
+  holder.style.cssText = 'position:absolute;left:-99999px;top:0;width:' + PDF_INNER_W + 'mm';
   const doc = buildDoc(report, true);
+  doc.style.padding = '0 ' + PDF_PAD_MM + 'mm';
   holder.append(doc); document.body.append(holder);
   const stamp = new Date().toISOString().slice(0, 10);
   try {
-    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    /* make sure every face used in the report is loaded before layout is captured */
+    if (document.fonts) {
+      await Promise.all([
+        '400 15px "Source Serif 4"', '600 15px "Source Serif 4"', 'italic 400 15px "Source Serif 4"',
+        '400 12px "Source Code Pro"'
+      ].map(f => document.fonts.load(f).catch(() => {})));
+      await document.fonts.ready;
+    }
     await html2pdf().set({
-      margin: [14, 14, 18, 14],
+      margin: PDF_MARGIN,
       filename: 'palm-reading-report-' + stamp + '.pdf',
       image: {type: 'jpeg', quality: 0.98},
       html2canvas: {scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0},
@@ -543,8 +670,8 @@ async function downloadPdf(report, btn, note){
       const n = pdf.internal.getNumberOfPages();
       for (let i = 1; i <= n; i++) {
         pdf.setPage(i); pdf.setFontSize(8); pdf.setTextColor(138, 131, 119);
-        pdf.text('palm-lab', 14, 289);
-        pdf.text(i + ' / ' + n, 196, 289, {align: 'right'});
+        pdf.text('palm-lab', PDF_MARGIN[1] + PDF_PAD_MM, 289);
+        pdf.text(i + ' / ' + n, PDF_PAGE_W - PDF_MARGIN[3] - PDF_PAD_MM, 289, {align: 'right'});
       }
     }).save();
     note.className = 'msg ok'; note.textContent = 'PDF saved.';
@@ -643,6 +770,96 @@ function render(r){
   }
 }
 
+/* ---------- step 2: report generation (loader -> report) ---------- */
+
+const REPORT_STEPS = [
+  'reading the line measurements',
+  'consulting traditional palmistry sources',
+  'writing the report',
+  'polishing the final text'
+];
+
+async function callReport(payload, signal){
+  let res;
+  try {
+    res = await fetch(REPORT_API_URL, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+      signal
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new Error('Could not reach the server to generate the report.');
+  }
+
+  let data = null;
+  try {data = await res.json()} catch (e) {}
+
+  if (!data || typeof data !== 'object') {
+    if (res.status === 404) throw new Error('Report endpoint not found (' + REPORT_API_URL + '). Check the route name.');
+    throw new Error('Invalid server response (HTTP ' + res.status + ').');
+  }
+  const src = data.results || {};
+  const report = src.palm_report !== undefined ? src.palm_report : data.palm_report;
+  if (report) return report;
+
+  const er = data.report_error || src.report_error || data.error;
+  throw new Error(typeof er === 'string' ? er : (er && er.message) || 'The report could not be generated.');
+}
+
+/* shows a loader inside `body`, then swaps in the report (or an error with a retry button) */
+async function startReport(payload, myRun, body){
+  if (reportCtl) reportCtl.abort();
+  const ctl = reportCtl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {timedOut = true; ctl.abort()}, REPORT_TIMEOUT_MS);
+
+  body.replaceChildren();
+  const load = el('div', 'rep-load'), top = el('div', 'rep-load-top');
+  const step = el('span', 'rep-step', REPORT_STEPS[0]), time = el('span', 'rep-time', '0s elapsed');
+  const bar = el('div', 'bar');
+  load.setAttribute('role', 'status');
+  bar.setAttribute('aria-hidden', 'true');
+  top.append(step, time);
+  load.append(top, bar, el('p', 'rep-note',
+    'Generating your palm reading report. This can take a minute. The detection results above are ready to look at in the meantime.'));
+  body.append(load);
+
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    if (!body.isConnected) {clearInterval(tick); return}
+    const s = Math.floor((Date.now() - t0) / 1000);
+    time.textContent = s + 's elapsed';
+    step.textContent = REPORT_STEPS[Math.min(Math.floor(s / 12), REPORT_STEPS.length - 1)];
+  }, 1000);
+  status('running', 'detection done · generating report');
+
+  try {
+    const report = await callReport(payload, ctl.signal);
+    if (myRun !== runId || !body.isConnected) return;
+    body.replaceChildren(buildDoc(report), reportActions(report));
+    say('ok', 'Palm reading report is ready.');
+    status('done', 'report ready');
+  } catch (e) {
+    if (myRun !== runId || !body.isConnected) return; /* superseded by a newer run: stay silent */
+    const text = e.name === 'AbortError'
+      ? (timedOut ? 'The report took too long to generate.' : 'Report generation was cancelled.')
+      : e.message;
+    const box = el('div', 'rep-fail'), retry = el('button', 'button', 'retry report');
+    retry.type = 'button';
+    retry.onclick = () => startReport(payload, myRun, body);
+    box.append(el('p', 'msg warn', 'The report could not be generated: ' + text), retry);
+    body.replaceChildren(box);
+    status('error', 'report generation failed');
+    console.error('Report error:', e);
+  } finally {
+    clearTimeout(timer);
+    clearInterval(tick);
+    if (reportCtl === ctl) reportCtl = null;
+  }
+}
+
 function showValidationErrors(report){
   results.innerHTML = '';
   const section = el('section', 'terminal-block');
@@ -697,15 +914,22 @@ async function callApi(){
 /* nav */
 const setNav = id => ['upload', 'results'].forEach(n => {
   const a = $('nav-' + n);
-  n === id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  n === id
+    ? a.setAttribute('aria-current', 'page')
+    : a.removeAttribute('aria-current');
 });
-window.addEventListener('hashchange', () => setNav(location.hash === '#results' ? 'results' : 'upload'));
+
+window.addEventListener('hashchange', () => {
+  setNav(location.hash === '#results-report' ? 'results' : 'upload');
+});
 
 /* run */
 runBtn.onclick = async () => {
   msg.className = 'msg hidden';
   if (!files.left || !files.right) {say('warn', 'Please upload both palm images.'); return}
 
+  const myRun = ++runId;
+  if (reportCtl) {reportCtl.abort(); reportCtl = null}
   results.innerHTML = '';
   runBtn.disabled = true;
   work.classList.remove('hidden');
@@ -715,10 +939,9 @@ runBtn.onclick = async () => {
     const data = await callApi();
 
     if (data.success) {
-      say('ok', 'Image processing completed successfully.');
       const src = data.results || {};
       const pick = k => src[k] !== undefined ? src[k] : data[k];
-      render({
+      const r = {
         preprocessing: pick('preprocessing'),
         annotated_images: pick('annotated_images'),
         features: pick('features'),
@@ -726,10 +949,31 @@ runBtn.onclick = async () => {
         palm_analysis: pick('palm_analysis'),
         palm_report: pick('palm_report'),
         report_error: pick('report_error')
-      });
+      };
+      /* the first response has no report yet: show detection results now, request the report next */
+      const needsReport = !r.palm_report && !r.report_error &&
+        (pick('report_pending') === true || r.palm_analysis != null || r.palm_features != null);
+
+      render(r);
+      /* hand the new chat session (created by /modules/main_pipeline) to the chat widget */
+      if (window.PalmChat) PalmChat.setSession(pick('session_id'));
       setNav('results');
-      status('done', 'feature detection completed');
       results.scrollIntoView({behavior: 'smooth'});
+
+      if (needsReport) {
+        say('ok', 'Palm features detected. Generating the report...');
+        status('running', 'detection done · generating report');
+        const body = el('div');
+        block('palm reading report', 'generate --report --for-fun', body, 'results-report');
+        startReport({
+          job_id: pick('report_job_id'),
+          palm_features: r.palm_features,
+          palm_analysis: r.palm_analysis
+        }, myRun, body); /* not awaited: the run button is released right away */
+      } else {
+        say('ok', 'Image processing completed successfully.');
+        status('done', 'feature detection completed');
+      }
     } else {
       const error = data.error || {};
       const v = error.validation || error;
@@ -750,6 +994,162 @@ runBtn.onclick = async () => {
     runBtn.disabled = false;
   }
 };
+</script>
+
+<script>
+/* ---- Chat widget ----
+   Talks to Flask:  POST /chat  { session_id, question }  ->  { success, answer } | { success:false, error }
+   The session_id comes from /modules/main_pipeline; the run handler passes it in via PalmChat.setSession(). */
+(() => {
+  const config = {
+    endpoint: '/chat',
+    timeoutMs: 120000,
+    greetingIdle:  'Hi! Upload and process both palms first, then ask me anything about your reading.',
+    greetingReady: 'Your palm analysis is ready. Ask me anything about your reading.',
+    defaultW: 380, defaultH: 520,
+    minW: 300, minH: 340,
+    storageKey: 'palmchat-size'
+  };
+
+  const g = id => document.getElementById(id);
+  const launcher = g('pc-launcher'), panel = g('pc-panel'), log = g('pc-log'),
+        form = g('pc-form'), input = g('pc-input'), sendBtn = g('pc-send');
+  let sessionId = null, busy = false;
+
+  window.PalmChat = {config, setSession, open, close, addMessage, reset};
+
+  /* open / close */
+  function open() {
+    panel.classList.add('pc-open'); launcher.classList.add('pc-hide');
+    launcher.setAttribute('aria-expanded', 'true');
+    clamp(); setTimeout(() => input.focus(), 120);
+  }
+  function close() {
+    panel.classList.remove('pc-open'); launcher.classList.remove('pc-hide');
+    launcher.setAttribute('aria-expanded', 'false'); launcher.focus();
+  }
+  launcher.onclick = open;
+  g('pc-close').onclick = close;
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && panel.classList.contains('pc-open')) close();
+  });
+
+  /* messages (bot text goes through the page's inline() so **bold** / *italic* render safely) */
+  function addMessage(role, text) {
+    const m = document.createElement('div');
+    m.className = 'pc-msg ' + role;
+    if (role === 'bot' && typeof inline === 'function') inline(m, text); else m.textContent = text;
+    log.append(m); log.scrollTop = log.scrollHeight;
+    return m;
+  }
+  function reset() {
+    log.innerHTML = '';
+    addMessage('bot', sessionId ? config.greetingReady : config.greetingIdle);
+  }
+  /* called after each successful palm analysis: a new session means a fresh conversation */
+  function setSession(id) { sessionId = id || null; reset(); }
+  g('pc-clear').onclick = reset;
+  reset();
+
+  /* talking to the bot */
+  async function getReply(question) {
+    if (!sessionId) throw new Error('No palm analysis yet. Upload and process both palms first.');
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), config.timeoutMs);
+    let res;
+    try {
+      res = await fetch(config.endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({session_id: sessionId, question}),
+        signal: ctl.signal
+      });
+    } catch (e) {
+      throw new Error(e.name === 'AbortError'
+        ? 'The chatbot took too long to answer. Please try again.'
+        : 'Could not reach the server.');
+    } finally { clearTimeout(timer); }
+
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!data || typeof data !== 'object') throw new Error('Invalid server response (HTTP ' + res.status + ').');
+    if (!data.success) throw new Error(typeof data.error === 'string' ? data.error : 'The chatbot could not answer.');
+    return data.answer;
+  }
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || busy) return;
+    input.value = ''; autosize();
+    addMessage('user', text);
+
+    busy = true; sendBtn.disabled = true;
+    const bubble = addMessage('bot', '');
+    bubble.innerHTML = '<span class="pc-typing"><i></i><i></i><i></i></span>';
+    try {
+      const reply = String(await getReply(text) || '').trim() || '(empty reply)';
+      bubble.replaceChildren();
+      if (typeof inline === 'function') inline(bubble, reply); else bubble.textContent = reply;
+    } catch (err) {
+      bubble.className = 'pc-msg err';
+      bubble.textContent = 'error: ' + err.message;
+    } finally {
+      busy = false; sendBtn.disabled = false; log.scrollTop = log.scrollHeight; input.focus();
+    }
+  });
+
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+  });
+  function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; }
+  input.addEventListener('input', autosize);
+
+  /* resizing */
+  function limits() {
+    const cs = getComputedStyle(panel);
+    const right = parseFloat(cs.right) || 16, bottom = parseFloat(cs.bottom) || 56;
+    return {maxW: window.innerWidth - right - 16, maxH: window.innerHeight - bottom - 16};
+  }
+  function setSize(w, h) {
+    const {maxW, maxH} = limits();
+    panel.style.width = Math.max(Math.min(config.minW, maxW), Math.min(w, maxW)) + 'px';
+    panel.style.height = Math.max(Math.min(config.minH, maxH), Math.min(h, maxH)) + 'px';
+  }
+  function clamp() { const r = panel.getBoundingClientRect(); setSize(r.width, r.height); }
+  function saveSize() {
+    try { localStorage.setItem(config.storageKey, JSON.stringify({w: panel.offsetWidth, h: panel.offsetHeight})); } catch (_) {}
+  }
+
+  panel.querySelectorAll('.pc-rz').forEach(h => {
+    h.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      h.setPointerCapture(e.pointerId);
+      const r = panel.getBoundingClientRect(), dir = h.dataset.dir;
+      const s = {x: e.clientX, y: e.clientY, w: r.width, h: r.height};
+      panel.classList.add('pc-resizing');
+      const move = ev => setSize(
+        dir.includes('w') ? s.w + (s.x - ev.clientX) : s.w,
+        dir.includes('n') ? s.h + (s.y - ev.clientY) : s.h
+      );
+      const up = () => {
+        panel.classList.remove('pc-resizing');
+        h.removeEventListener('pointermove', move);
+        h.removeEventListener('pointerup', up);
+        h.removeEventListener('pointercancel', up);
+        saveSize();
+      };
+      h.addEventListener('pointermove', move);
+      h.addEventListener('pointerup', up);
+      h.addEventListener('pointercancel', up);
+    });
+    h.addEventListener('dblclick', () => { setSize(config.defaultW, config.defaultH); saveSize(); });
+  });
+  window.addEventListener('resize', clamp);
+
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(config.storageKey)); } catch (_) {}
+  setSize(saved?.w || config.defaultW, saved?.h || config.defaultH);
+})();
 </script>
 </body>
 </html>
