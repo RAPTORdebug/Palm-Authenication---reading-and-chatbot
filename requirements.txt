@@ -18,3 +18,4 @@ faiss-cpu
 # langchain-groq
 langchain-google-genai
 gunicorn
+mediapipe==0.10.21

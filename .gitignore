@@ -155,6 +155,8 @@ activemq-data/
 .envrc
 .venv
 shit/
+database/
+demo/
 # knowladge_base/
 # faiss_store/
 env/

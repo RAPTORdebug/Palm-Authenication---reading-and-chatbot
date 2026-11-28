@@ -264,13 +264,82 @@ dialog img{display:block;max-width:min(92vw,760px);max-height:78vh;width:auto;he
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}h1 .cursor{animation:none;opacity:1}.bar::before{animation:none;width:100%;opacity:.35}}
 
+
+/* ---- palm login gate ---- */
+.auth-gate{position:relative;z-index:2;width:min(100% - 2rem,56rem);margin:0 auto}
+body:not(.locked) .auth-gate{display:none}
+body.checking .auth-gate{visibility:hidden}
+body.locked main,body.locked .pc-launcher,body.locked .pc-panel,body.locked .status-bar,body.locked #main-nav{display:none!important}
+.who{padding:.3rem .4rem;color:var(--muted);font:.88rem var(--mono)}
+.nav-btn{padding:.3rem .65rem;color:var(--ink-dim);background:none;border:1px solid transparent;border-radius:2px;font:.88rem var(--mono);cursor:pointer}
+.nav-btn::before{content:"·";margin-right:.4rem;color:var(--rule-strong)}
+.nav-btn:hover,.nav-btn:focus-visible{color:var(--accent);border-color:var(--rule);background:var(--accent-soft);outline:none}
+.auth-h1{font-size:clamp(2rem,5vw,3rem)}
+.tabs{display:flex;flex-wrap:wrap;gap:.3rem;margin:1.1rem 0 1.1rem}
+.tab{padding:.35rem .8rem;color:var(--ink-dim);background:none;border:1px solid transparent;border-radius:2px;font:.88rem var(--mono);cursor:pointer}
+.tab:hover,.tab:focus-visible{color:var(--accent);border-color:var(--rule);background:var(--accent-soft);outline:none}
+.tab[aria-selected="true"]{color:var(--accent);border-color:var(--rule-strong);background:var(--accent-soft)}
+.tab[aria-selected="true"]::before{content:"> ";font-weight:700}
+.auth-gate form[hidden]{display:none}
+.field{display:flex;flex-direction:column;gap:.35rem;margin:0 0 1rem}
+.field>span{color:var(--muted);font:.78rem var(--mono);letter-spacing:.03em}
+.field input{padding:.55rem .7rem;color:var(--ink);background:#fdfcf7;border:1px solid var(--rule-strong);border-radius:3px;font:.95rem var(--mono)}
+.field input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.fields-2{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.palm-group{margin:0 0 1.1rem}
+.palm-group>.meta{margin-bottom:.6rem}
+.samples{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:.8rem}
+.drop.mini{min-height:0;gap:.5rem;padding:.8rem .85rem .9rem}
+.drop.mini .drop-b{min-height:96px;padding:.6rem}
+.drop.mini img{height:110px}
+.drop.mini .file{font-size:.72rem}
+@media (max-width:640px){.fields-2,.samples{grid-template-columns:1fr}}
 </style>
 </head>
-<body>
+<body class="locked checking">
 <header class="site-header">
   <a class="brand" href="#top">palm-lab</a>
-  <nav><a href="#upload" id="nav-upload" aria-current="page">upload</a><a href="#results-report" id="nav-results">results</a></nav>
+  <nav id="main-nav"><a href="#upload" id="nav-upload" aria-current="page">upload</a><a href="#results-report" id="nav-results">results</a><span class="who" id="who"></span><button class="nav-btn" id="logout" type="button">logout</button></nav>
 </header>
+
+<div class="auth-gate" id="auth-gate">
+  <section class="terminal-block">
+    <div class="tb-dots"><span></span><span></span><span></span></div>
+    <div class="tb-title">authenticate</div>
+    <p class="prompt">./authenticate --palm --both</p>
+    <h1 class="auth-h1">Palm <em>Lab</em> access<span class="cursor"></span></h1>
+    <p class="lede">Your palms are your password. Log in by verifying <em>both</em> palms, or enroll first with three photos of each.</p>
+    <div class="tabs" role="tablist" aria-label="Authentication mode">
+      <button class="tab" role="tab" id="tab-login" aria-selected="true" aria-controls="form-login" type="button">login</button>
+      <button class="tab" role="tab" id="tab-signup" aria-selected="false" aria-controls="form-signup" type="button">sign up</button>
+    </div>
+
+    <form id="form-login" role="tabpanel" aria-labelledby="tab-login" novalidate>
+      <label class="field"><span>username</span><input id="login-username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32"></label>
+      <div class="samples" id="login-drops" style="--cols:2"></div>
+      <div class="action-row">
+        <button class="button" id="login-submit" type="submit">verify palms</button>
+        <span class="work hidden" id="login-work" role="status">verifying palms</span>
+      </div>
+    </form>
+
+    <form id="form-signup" role="tabpanel" aria-labelledby="tab-signup" hidden novalidate>
+      <div class="fields-2">
+        <label class="field"><span>full name</span><input id="su-name" autocomplete="name" maxlength="80"></label>
+        <label class="field"><span>username</span><input id="su-username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32"></label>
+      </div>
+      <div class="palm-group"><span class="meta">left palm · 3 samples</span><div class="samples" id="su-left"></div></div>
+      <div class="palm-group"><span class="meta">right palm · 3 samples</span><div class="samples" id="su-right"></div></div>
+      <div class="action-row">
+        <button class="button" id="su-submit" type="submit">enroll</button>
+        <span class="work hidden" id="su-work" role="status">processing six palm images</span>
+      </div>
+    </form>
+
+    <p class="msg hidden" id="auth-msg" role="status" aria-live="polite"></p>
+    <p class="msg warn">Research prototype only. The matching threshold is uncalibrated; this is not production-grade access control.</p>
+  </section>
+</div>
 
 <main id="top">
   <section class="terminal-block">
@@ -1149,6 +1218,193 @@ runBtn.onclick = async () => {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(config.storageKey)); } catch (_) {}
   setSize(saved?.w || config.defaultW, saved?.h || config.defaultH);
+})();
+</script>
+<script>
+/* ---- Login gate: palm signup / login in front of the lab ---- */
+(() => {
+  'use strict';
+  const q = id => document.getElementById(id);
+  const MAX_BYTES = 10 * 1024 * 1024;   /* keep in sync with MAX_IMAGE_MB in app.py */
+  const AUTH_TIMEOUT_MS = 300000;
+  const origFetch = window.fetch.bind(window);
+  const authMsg = q('auth-msg');
+
+  const say = (type, text) => {authMsg.className = 'msg ' + type; authMsg.textContent = text};
+  const clearMsg = () => {authMsg.className = 'msg hidden'; authMsg.textContent = ''};
+
+  /* lock / unlock the lab */
+  function lock(message){
+    document.body.classList.add('locked');
+    document.body.classList.remove('checking');
+    q('who').textContent = '';
+    if (message) say('warn', message);
+    window.scrollTo(0, 0);
+  }
+  function unlock(user){
+    document.body.classList.remove('locked', 'checking');
+    q('who').textContent = 'user: ' + ((user && (user.full_name || user.username)) || '');
+    clearMsg();
+    [q('login-username'), q('su-name'), q('su-username')].forEach(i => {i.value = ''});
+    [...loginDrops, ...suLeft, ...suRight].forEach(d => d.reset());
+    window.scrollTo(0, 0);
+  }
+
+  /* any protected endpoint answering 401 means the session ended */
+  window.fetch = async (input, init) => {
+    const res = await origFetch(input, init);
+    const url = typeof input === 'string' ? input : ((input && input.url) || '');
+    if (res.status === 401 && !url.startsWith('/auth/')) lock('Your session ended. Please log in again.');
+    return res;
+  };
+
+  /* compact drop zone (same look as the lab's upload cards) */
+  function makeDrop(host, label){
+    const zone = document.createElement('label');
+    zone.className = 'drop mini'; zone.tabIndex = 0;
+    const input = document.createElement('input');
+    input.className = 'sr'; input.type = 'file'; input.accept = '.jpg,.jpeg,.png'; input.tabIndex = -1;
+    const tag = document.createElement('span'); tag.className = 'meta'; tag.textContent = label;
+    const hint = document.createElement('div'); hint.className = 'drop-b';
+    const hintText = document.createElement('span'); hintText.append('drop or ');
+    const u = document.createElement('u'); u.textContent = 'browse';
+    hintText.append(u); hint.append(hintText);
+    zone.append(input, tag, hint); host.append(zone);
+
+    let file = null, url = null;
+    const clearPreview = () => {
+      zone.querySelectorAll('img,.file').forEach(n => n.remove());
+      if (url) {URL.revokeObjectURL(url); url = null}
+    };
+    const reset = () => {file = null; input.value = ''; clearPreview(); hint.classList.remove('hidden')};
+    const show = f => {
+      if (!f) return;
+      if (!/^image\/(jpeg|png)$/.test(f.type)) {say('warn', 'Only JPG and PNG images are supported (HEIC photos need converting first).'); input.value = ''; return}
+      if (f.size > MAX_BYTES) {say('warn', 'That image is larger than 10 MB. Please use a smaller one.'); input.value = ''; return}
+      clearMsg(); clearPreview();
+      file = f; url = URL.createObjectURL(f);
+      const img = document.createElement('img'); img.src = url; img.alt = label + ' preview';
+      const row = document.createElement('div'); row.className = 'file';
+      const name = document.createElement('span'); name.textContent = f.name;
+      const x = document.createElement('button');
+      x.className = 'x'; x.type = 'button'; x.textContent = 'x'; x.title = 'remove'; x.setAttribute('aria-label', 'remove ' + label);
+      x.onclick = e => {e.preventDefault(); e.stopPropagation(); reset()};
+      row.append(name, x);
+      hint.classList.add('hidden'); zone.append(img, row);
+    };
+    input.onchange = () => show(input.files[0]);
+    zone.addEventListener('keydown', e => {
+      if (e.target === zone && (e.key === 'Enter' || e.key === ' ')) {e.preventDefault(); input.click()}
+    });
+    ['dragenter', 'dragover'].forEach(t => zone.addEventListener(t, e => {e.preventDefault(); zone.classList.add('over')}));
+    ['dragleave', 'drop'].forEach(t => zone.addEventListener(t, e => {e.preventDefault(); zone.classList.remove('over')}));
+    zone.addEventListener('drop', e => show(e.dataTransfer.files[0]));
+    return {get file(){return file}, reset};
+  }
+
+  const loginDrops = [makeDrop(q('login-drops'), 'left palm'), makeDrop(q('login-drops'), 'right palm')];
+  const suLeft = [1, 2, 3].map(i => makeDrop(q('su-left'), 'left sample ' + i));
+  const suRight = [1, 2, 3].map(i => makeDrop(q('su-right'), 'right sample ' + i));
+
+  /* tabs */
+  function setTab(which){
+    const login = which === 'login';
+    q('tab-login').setAttribute('aria-selected', String(login));
+    q('tab-signup').setAttribute('aria-selected', String(!login));
+    q('form-login').hidden = !login;
+    q('form-signup').hidden = login;
+    clearMsg();
+  }
+  q('tab-login').onclick = () => setTab('login');
+  q('tab-signup').onclick = () => setTab('signup');
+
+  /* talking to the server */
+  async function postForm(url, fd){
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), AUTH_TIMEOUT_MS);
+    let res;
+    try {
+      res = await origFetch(url, {method: 'POST', body: fd, credentials: 'same-origin', signal: ctl.signal});
+    } catch (e) {
+      throw new Error(e.name === 'AbortError'
+        ? 'The server took too long to respond. Please try again.'
+        : 'Could not reach the server. Check that the backend is running and that this page is served from it (not file://).');
+    } finally { clearTimeout(timer); }
+    let data = null;
+    try {data = await res.json()} catch (_) {}
+    if (!data || typeof data !== 'object') {
+      if (res.status === 413) throw new Error('The images are too large for the server.');
+      throw new Error('Invalid server response (HTTP ' + res.status + ').');
+    }
+    return data;
+  }
+
+  function failureText(data){
+    let t = typeof data.error === 'string' ? data.error : 'Authentication failed.';
+    const s = data.scores;
+    if (s && s.left && s.right) {   /* the server only sends these in debug mode */
+      const pct = v => (v * 100).toFixed(1) + '%';
+      t += ' (left ' + pct(s.left.score) + ' ' + (s.left.passed ? 'pass' : 'fail') +
+           ' · right ' + pct(s.right.score) + ' ' + (s.right.passed ? 'pass' : 'fail') +
+           ' · needs ' + (s.threshold * 100).toFixed(0) + '%)';
+    }
+    return t;
+  }
+
+  async function submit(url, fd, btn, work){
+    clearMsg();
+    btn.disabled = true; work.classList.remove('hidden');
+    try {
+      const data = await postForm(url, fd);
+      if (data.success) unlock(data.user);
+      else say('err', failureText(data));
+    } catch (err) {
+      say('err', err.message);
+    } finally {
+      btn.disabled = false; work.classList.add('hidden');
+    }
+  }
+
+  q('form-login').addEventListener('submit', e => {
+    e.preventDefault();
+    const username = q('login-username').value.trim().toLowerCase();
+    const [left, right] = loginDrops.map(d => d.file);
+    if (!username) return say('warn', 'Please enter your username.');
+    if (!left || !right) return say('warn', 'Please upload both palm images.');
+    const fd = new FormData();
+    fd.append('username', username); fd.append('left', left); fd.append('right', right);
+    submit('/auth/login', fd, q('login-submit'), q('login-work'));
+  });
+
+  q('form-signup').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = q('su-name').value.trim();
+    const username = q('su-username').value.trim().toLowerCase();
+    if (!name) return say('warn', 'Please enter your full name.');
+    if (!/^[a-z0-9_.-]{3,32}$/.test(username)) return say('warn', 'Username must be 3-32 characters: letters, numbers, dot, dash or underscore.');
+    if ([...suLeft, ...suRight].some(d => !d.file)) return say('warn', 'Please upload all six images (three per palm).');
+    const fd = new FormData();
+    fd.append('name', name); fd.append('username', username);
+    suLeft.forEach((d, i) => fd.append('left_' + (i + 1), d.file));
+    suRight.forEach((d, i) => fd.append('right_' + (i + 1), d.file));
+    submit('/auth/signup', fd, q('su-submit'), q('su-work'));
+  });
+
+  q('logout').onclick = async () => {
+    try {await origFetch('/auth/logout', {method: 'POST', credentials: 'same-origin'})} catch (_) {}
+    location.replace(location.pathname);   /* reload: wipes results, chat and previews */
+  };
+
+  /* on page load: who is logged in? */
+  (async () => {
+    try {
+      const res = await origFetch('/auth/me', {credentials: 'same-origin'});
+      const data = await res.json();
+      if (data.authenticated && data.user) unlock(data.user); else lock();
+    } catch (_) {
+      lock();
+      say('err', 'Could not reach the server. Check that the backend is running and that this page is served from it (not file://).');
+    }
+  })();
 })();
 </script>
 </body>

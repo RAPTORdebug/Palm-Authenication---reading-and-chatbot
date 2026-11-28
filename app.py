@@ -1,22 +1,105 @@
 import base64
 import os
+import re
+import secrets
+import sqlite3
 import tempfile
-import cv2 as cv
+import time
 import uuid
+from functools import wraps
+
+import cv2 as cv
 import numpy as np
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory, session
+
 from llm.src.report_generator import ReportGenerator
 from llm.src.chatbot import PalmChatbot
 from modules.main_pipeline import main_pipeline
 
+# --- palm authentication (ported from the Streamlit app) ---
+# These live in the palm_auth/ package (the old "Palm based authenticaiton/modules" folder).
+from palm_auth.validation import validate
+from palm_auth.localization import localize
+from palm_auth.feature_extraction import extract_features
+from palm_auth.database import (
+    connect as db_connect,
+    initialize_database,
+    create_user,
+    get_user,
+    save_palm_samples,
+    get_palm_samples,
+)
+from palm_auth.matching import compare_palm, MATCH_THRESHOLD
+
 
 app = Flask(__name__, static_folder="static")
 
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+MAX_IMAGE_MB = 10  # keep in sync with MAX_MB in palm-lab.html
+MAX_IMAGE_BYTES = MAX_IMAGE_MB * 1024 * 1024
+
+# Signup uploads six images at once, so allow room for them (plus form overhead).
+app.config["MAX_CONTENT_LENGTH"] = (6 * MAX_IMAGE_MB + 10) * 1024 * 1024
+
+# Same location the Streamlit app used, so existing enrolled users carry over.
+DB_DIR = os.path.join(app.root_path, "database")
+DB_PATH = os.path.join(DB_DIR, "palm_users.db")
+os.makedirs(DB_DIR, exist_ok=True)
+initialize_database(DB_PATH)
+
+USERNAME_RE = re.compile(r"^[a-z0-9_.-]{3,32}$")
+
+# Failed-login throttle: MAX_FAILED_LOGINS failures per (ip, username) per window.
+MAX_FAILED_LOGINS = 5
+LOGIN_WINDOW_SECONDS = 10 * 60
+failed_logins = {}
+
+
+def load_secret_key():
+    """Use PALM_SECRET_KEY if set, otherwise generate one and keep it on disk so
+    logins survive a server restart. Do not commit database/.secret_key."""
+
+    env_key = os.environ.get("PALM_SECRET_KEY")
+
+    if env_key:
+        return env_key
+
+    key_path = os.path.join(DB_DIR, ".secret_key")
+
+    if os.path.exists(key_path):
+        with open(key_path, "r", encoding="utf-8") as f:
+            key = f.read().strip()
+        if key:
+            return key
+
+    key = secrets.token_hex(32)
+
+    with open(key_path, "w", encoding="utf-8") as f:
+        f.write(key)
+
+    return key
+
+
+app.secret_key = load_secret_key()
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    # Set to True when serving over HTTPS.
+    SESSION_COOKIE_SECURE=os.environ.get("PALM_COOKIE_SECURE") == "1",
+)
+
 report_generator = None
 
-# Store chatbot instances separately for each session
+# Chatbot instances, one per palm analysis: {session_id: {"owner": user_id, "bot": PalmChatbot}}
 chatbot_sessions = {}
 
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 def get_report_generator():
     global report_generator
@@ -73,6 +156,199 @@ def make_json_safe(obj):
     return obj
 
 
+class AuthError(Exception):
+    """A problem the user can fix (bad image, wrong hand, ...)."""
+
+
+def read_image(upload, label):
+    if upload is None or not upload.filename:
+        raise AuthError(f"{label}: please upload an image.")
+
+    data = upload.read()
+
+    if not data:
+        raise AuthError(f"{label}: the file is empty.")
+
+    if len(data) > MAX_IMAGE_BYTES:
+        raise AuthError(f"{label}: the image is larger than {MAX_IMAGE_MB} MB.")
+
+    image = cv.imdecode(np.frombuffer(data, np.uint8), cv.IMREAD_COLOR)
+
+    if image is None:
+        raise AuthError(f"{label}: could not read {upload.filename}.")
+
+    return image
+
+
+def describe_validation(message):
+    """Turn whatever validate() returns as its message into readable text."""
+
+    if isinstance(message, dict):
+        failed = [
+            str(name).replace("_", " ")
+            for name, check in message.items()
+            if isinstance(check, dict) and check.get("passed") is False
+        ]
+
+        if failed:
+            return "Please improve the " + ", ".join(failed) + " of this image."
+
+    return str(message) if message else ""
+
+
+def validate_image(image, label):
+    path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as f:
+            path = f.name
+            cv.imwrite(path, image)
+
+        result = validate(path)
+
+        if isinstance(result, tuple):
+            valid = result[0]
+            message = result[1] if len(result) > 1 else ""
+        else:
+            valid, message = bool(result), ""
+
+        if not valid:
+            detail = describe_validation(message)
+            raise AuthError(f"{label}: image validation failed. {detail}".strip())
+
+    finally:
+        if path and os.path.exists(path):
+            os.remove(path)
+
+
+def process_palm(upload, side, label):
+    """Validate one palm image and return its LBP / Gabor / GLCM feature vectors."""
+
+    image = read_image(upload, label)
+    validate_image(image, label)
+
+    try:
+        _annotated, rois = localize(image)
+
+    except ValueError as e:
+        # e.g. "No hand detected" - something the user can fix with a better photo
+        raise AuthError(f"{label}: {e}.")
+
+    candidates = [
+        r for r in (rois or [])
+        if isinstance(r, dict) and str(r.get("hand_label", "")).lower() == side
+    ]
+
+    if not candidates:
+        detected = [
+            str(r.get("hand_label", "unknown"))
+            for r in (rois or [])
+            if isinstance(r, dict)
+        ]
+        raise AuthError(
+            f"{label}: no {side} hand detected. Detected: {', '.join(detected) or 'none'}."
+        )
+
+    roi = candidates[0]
+    aligned = roi.get("aligned_roi")
+    mask = roi.get("aligned_mask")
+
+    if aligned is None or mask is None or aligned.shape[:2] != mask.shape[:2]:
+        raise AuthError(
+            f"{label}: localization did not return a matching aligned_roi and aligned_mask."
+        )
+
+    try:
+        result = extract_features(aligned, mask)
+
+    except ValueError as e:
+        raise AuthError(f"{label}: {e}.")
+
+    keys = ("lbp_features", "gabor_features", "glcm_features")
+
+    if any(k not in result for k in keys):
+        raise AuthError(f"{label}: feature extraction did not return all three feature vectors.")
+
+    return {
+        "lbp": np.asarray(result["lbp_features"], np.float32),
+        "gabor": np.asarray(result["gabor_features"], np.float32),
+        "glcm": np.asarray(result["glcm_features"], np.float32),
+    }
+
+
+def normalize_username(value):
+    return (value or "").strip().lower()
+
+
+def start_session(user_id, username, full_name):
+    session.clear()
+    session["user_id"] = user_id
+    session["username"] = username
+    session["full_name"] = full_name
+
+
+def current_user():
+    if "user_id" not in session:
+        return None
+
+    return {
+        "username": session.get("username"),
+        "full_name": session.get("full_name"),
+    }
+
+
+def drop_chat_sessions(user_id):
+    for sid in [s for s, v in chatbot_sessions.items() if v["owner"] == user_id]:
+        chatbot_sessions.pop(sid, None)
+
+
+def login_required(view):
+    """Server-side gate: the page's login screen is only a convenience."""
+
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify(
+                success=False,
+                error="Please log in first.",
+                auth_required=True
+            ), 401
+
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def visible_scores(scores):
+    """Similarity scores would help someone tune a spoofed palm, so only
+    expose them while debugging (or when PALM_SHOW_SCORES=1)."""
+
+    if app.debug or os.environ.get("PALM_SHOW_SCORES") == "1":
+        return scores
+
+    return None
+
+
+def throttle_key(username):
+    return (request.remote_addr or "?", username)
+
+
+def recent_failures(key):
+    now = time.time()
+    attempts = [t for t in failed_logins.get(key, []) if now - t < LOGIN_WINDOW_SECONDS]
+
+    if attempts:
+        failed_logins[key] = attempts
+    else:
+        failed_logins.pop(key, None)
+
+    return attempts
+
+
+# ---------------------------------------------------------------------------
+# Pages
+# ---------------------------------------------------------------------------
+
 @app.get("/")
 def index():
     return send_from_directory(
@@ -80,7 +356,214 @@ def index():
         "palm-lab.html"
     )
 
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+
+@app.get("/auth/me")
+def auth_me():
+    user = current_user()
+
+    return jsonify(
+        success=True,
+        authenticated=user is not None,
+        user=user
+    )
+
+
+@app.post("/auth/signup")
+def auth_signup():
+    """Enroll a user: name, username and three samples of each palm.
+
+    Form fields: name, username, left_1..left_3, right_1..right_3.
+    """
+
+    name = (request.form.get("name") or "").strip()
+    username = normalize_username(request.form.get("username"))
+
+    if not name:
+        return jsonify(success=False, error="Please enter your full name."), 400
+
+    if not USERNAME_RE.match(username):
+        return jsonify(
+            success=False,
+            error="Username must be 3-32 characters: letters, numbers, dot, dash or underscore."
+        ), 400
+
+    uploads = [
+        (side, i, request.files.get(f"{side}_{i}"))
+        for side in ("left", "right")
+        for i in (1, 2, 3)
+    ]
+
+    if any(f is None or not f.filename for _, _, f in uploads):
+        return jsonify(
+            success=False,
+            error="Please upload all six images (three per palm)."
+        ), 400
+
+    if get_user(username, DB_PATH):
+        return jsonify(
+            success=False,
+            error="That username is already registered."
+        ), 409
+
+    samples = {"left": [], "right": []}
+
+    try:
+        for side, i, upload in uploads:
+            label = f"{side.capitalize()} palm sample {i}"
+            samples[side].append(process_palm(upload, side, label))
+
+    except AuthError as e:
+        return jsonify(success=False, error=str(e)), 400
+
+    except Exception:
+        app.logger.exception("Palm processing failed during enrollment")
+
+        return jsonify(
+            success=False,
+            error="Could not process the palm images. Please try different photos."
+        ), 500
+
+    try:
+        user_id = create_user(name, username, DB_PATH)
+
+    except sqlite3.IntegrityError:
+        return jsonify(
+            success=False,
+            error="That username is already registered."
+        ), 409
+
+    try:
+        save_palm_samples(user_id, samples, DB_PATH)
+
+    except Exception:
+        app.logger.exception("Saving palm samples failed")
+
+        # Avoid leaving an account with incomplete biometric enrollment.
+        with db_connect(DB_PATH) as c:
+            c.execute("DELETE FROM users WHERE id=?", (user_id,))
+
+        return jsonify(
+            success=False,
+            error="Enrollment failed while saving your palm samples. Please try again."
+        ), 500
+
+    start_session(user_id, username, name)
+
+    return jsonify(
+        success=True,
+        user=current_user()
+    )
+
+
+@app.post("/auth/login")
+def auth_login():
+    """Verify an enrolled user with both palms. Form fields: username, left, right."""
+
+    username = normalize_username(request.form.get("username"))
+    left_upload = request.files.get("left")
+    right_upload = request.files.get("right")
+
+    key = throttle_key(username)
+
+    if len(recent_failures(key)) >= MAX_FAILED_LOGINS:
+        return jsonify(
+            success=False,
+            error="Too many failed attempts. Please wait a few minutes and try again."
+        ), 429
+
+    if not username:
+        return jsonify(success=False, error="Please enter your username."), 400
+
+    if not left_upload or not right_upload:
+        return jsonify(success=False, error="Upload both palm images."), 400
+
+    user = get_user(username, DB_PATH)
+
+    if not user:
+        failed_logins.setdefault(key, []).append(time.time())
+
+        return jsonify(
+            success=False,
+            error="Access denied. Username not found."
+        ), 401
+
+    try:
+        left_features = process_palm(left_upload, "left", "Left palm")
+        right_features = process_palm(right_upload, "right", "Right palm")
+
+        left_result = compare_palm(
+            left_features,
+            get_palm_samples(user["id"], "left", DB_PATH)
+        )
+        right_result = compare_palm(
+            right_features,
+            get_palm_samples(user["id"], "right", DB_PATH)
+        )
+
+    except AuthError as e:
+        return jsonify(success=False, error=str(e)), 400
+
+    except Exception:
+        app.logger.exception("Palm verification failed")
+
+        return jsonify(
+            success=False,
+            error="Verification failed. Please try different photos."
+        ), 500
+
+    left_score = float(left_result["score"])
+    right_score = float(right_result["score"])
+
+    left_pass = left_score >= MATCH_THRESHOLD
+    right_pass = right_score >= MATCH_THRESHOLD
+
+    scores = {
+        "left": {"score": left_score, "passed": left_pass},
+        "right": {"score": right_score, "passed": right_pass},
+        "threshold": float(MATCH_THRESHOLD),
+    }
+
+    if not (left_pass and right_pass):
+        failed_logins.setdefault(key, []).append(time.time())
+
+        return jsonify(
+            success=False,
+            error="Access denied. Both palms must match.",
+            scores=visible_scores(scores)
+        ), 401
+
+    failed_logins.pop(key, None)
+    start_session(user["id"], username, user["full_name"])
+
+    return jsonify(
+        success=True,
+        user=current_user(),
+        scores=visible_scores(scores)
+    )
+
+
+@app.post("/auth/logout")
+def auth_logout():
+    user_id = session.get("user_id")
+
+    if user_id is not None:
+        drop_chat_sessions(user_id)
+
+    session.clear()
+
+    return jsonify(success=True)
+
+
+# ---------------------------------------------------------------------------
+# Palm lab (login required)
+# ---------------------------------------------------------------------------
+
 @app.post("/modules/main_pipeline")
+@login_required
 def detect():
 
     left = request.files.get("left")
@@ -146,7 +629,13 @@ def detect():
             features["right_analysis"]
         )
 
-        chatbot_sessions[session_id] = chatbot
+        # A new analysis replaces this user's previous chat sessions.
+        drop_chat_sessions(session["user_id"])
+
+        chatbot_sessions[session_id] = {
+            "owner": session["user_id"],
+            "bot": chatbot
+        }
 
     except Exception as e:
         app.logger.exception("Chatbot initialization failed")
@@ -167,6 +656,7 @@ def detect():
     )
 
 @app.post("/modules/report_generator")
+@login_required
 def generate_palm_report():
 
     data = request.get_json(silent=True)
@@ -219,6 +709,7 @@ def generate_palm_report():
         ), 500
 
 @app.post("/chat")
+@login_required
 def chat():
 
     data = request.get_json(silent=True)
@@ -232,7 +723,10 @@ def chat():
     session_id = data.get("session_id")
     question = data.get("question", "").strip()
 
-    if not session_id or session_id not in chatbot_sessions:
+    entry = chatbot_sessions.get(session_id) if session_id else None
+
+    # A chat session only belongs to the user who created it.
+    if not entry or entry["owner"] != session["user_id"]:
         return jsonify(
             success=False,
             error="Chat session not found. Please process your palm images again."
@@ -251,9 +745,7 @@ def chat():
         ), 400
 
     try:
-        chatbot = chatbot_sessions[session_id]
-
-        answer = chatbot.ask_question(question)
+        answer = entry["bot"].ask_question(question)
 
         return jsonify(
             success=True,
