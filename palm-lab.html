@@ -294,12 +294,64 @@ body.locked main,body.locked .pc-launcher,body.locked .pc-panel,body.locked .sta
 .drop.mini img{height:110px}
 .drop.mini .file{font-size:.72rem}
 @media (max-width:640px){.fields-2,.samples{grid-template-columns:1fr}}
+
+/* ---- auth pipeline page ---- */
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.8rem;margin:0 0 1rem}
+.metric{padding:.65rem .85rem;background:var(--paper-2);border:1px solid var(--rule);border-radius:4px}
+.metric b{display:block;color:var(--accent);font:600 1.3rem var(--mono)}
+.metric span{color:var(--muted);font:.72rem var(--mono)}
+.verdict{display:flex;flex-direction:column;gap:1rem}
+.verdict-top{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.1rem}
+.v-tag{padding:.25rem .75rem;border:1px solid;border-radius:3px;font:700 .85rem var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.v-tag.ok{color:var(--ok);border-color:var(--ok);background:rgba(61,122,57,.08)}
+.v-tag.bad{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.v-meta{color:var(--muted);font:.8rem var(--mono)}
+.gauges{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.gauge{padding:.9rem 1rem 1rem;background:var(--paper-2);border:1px solid var(--rule);border-radius:4px}
+.gauge-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem .8rem}
+.gauge-head b{color:var(--ink);font:600 1.8rem var(--mono);letter-spacing:-.02em}
+.chip.pass{color:var(--ok);border-color:var(--ok);background:rgba(61,122,57,.08)}
+.chip.fail{color:var(--accent);border-color:var(--accent)}
+.gauge-bar{position:relative;height:.7rem;margin:.8rem 0 .5rem;border:1px solid var(--rule-strong);border-radius:3px;background:#fdfcf7}
+.gauge-bar i{position:absolute;top:0;bottom:0;left:0;width:0;background:var(--ok);border-radius:2px 0 0 2px;transition:width .9s cubic-bezier(.2,.7,.2,1)}
+.gauge-bar.fail i{background:var(--accent)}
+.gauge-bar u{position:absolute;top:-.3rem;bottom:-.3rem;width:2px;margin-left:-1px;background:var(--ink);text-decoration:none}
+.gauge-note{color:var(--muted);font:.74rem var(--mono)}
+.trace-head,.trace-row{display:grid;grid-template-columns:10.5rem minmax(0,1fr) minmax(0,1fr);gap:1rem;align-items:center}
+.trace-head{padding:.2rem 0 .6rem;border-bottom:1px solid var(--rule-strong);color:var(--muted);font:.74rem var(--mono);letter-spacing:.04em}
+.trace-row{padding:.7rem 0;border-bottom:1px dotted var(--rule-strong)}
+.trace-row:last-child{border-bottom:0}
+.trace-label{color:var(--ink-2);font:.82rem var(--mono)}
+.trace-label b{margin-right:.4rem;color:var(--accent)}
+.trace-label small{display:block;margin-top:.1rem;color:var(--muted);font-size:.7rem}
+.trace-cell{display:flex;flex-wrap:wrap;gap:.45rem;min-width:0}
+.th{display:flex;flex-direction:column;align-items:center;gap:.25rem;margin:0}
+.trace .th img{width:96px;height:96px;aspect-ratio:auto;object-fit:contain;padding:2px;cursor:zoom-in;background:#fdfcf7;border:1px solid var(--rule-strong);border-radius:3px;box-shadow:none}
+.trace .th img:hover,.trace .th img:focus-visible{border-color:var(--accent);outline:none}
+.trace .th.sm img{width:60px;height:60px}
+.th figcaption{max-width:96px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font:.62rem var(--mono)}
+.th figcaption::before{content:none}
+.feat-cols{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.feat-col{padding:.9rem 1rem 1rem;background:var(--paper-2);border:1px solid var(--rule);border-radius:4px}
+.feat-col .meta{margin-bottom:.7rem}
+.feat-col .metrics{margin-bottom:.4rem}
+.ap-details{margin:.5rem 0 0}
+.ap-details summary{cursor:pointer;color:var(--accent);font:.82rem var(--mono)}
+.ap-details pre{margin:.5rem 0 0}
+.how{margin:0}
+.how li{margin:.45rem 0;max-width:46rem}
+@media (max-width:760px){
+  .gauges,.feat-cols{grid-template-columns:1fr}
+  .trace-head{display:none}
+  .trace-row{grid-template-columns:1fr 1fr}
+  .trace-label{grid-column:1/-1}
+}
 </style>
 </head>
 <body class="locked checking">
 <header class="site-header">
   <a class="brand" href="#top">palm-lab</a>
-  <nav id="main-nav"><a href="#upload" id="nav-upload" aria-current="page">upload</a><a href="#results-report" id="nav-results">results</a><span class="who" id="who"></span><button class="nav-btn" id="logout" type="button">logout</button></nav>
+  <nav id="main-nav"><a href="#upload" id="nav-upload" aria-current="page">upload</a><a href="#results-report" id="nav-results">results</a><a href="#auth-pipeline" id="nav-auth">auth pipeline</a><span class="who" id="who"></span><button class="nav-btn" id="logout" type="button">logout</button></nav>
 </header>
 
 <div class="auth-gate" id="auth-gate">
@@ -380,6 +432,18 @@ body.locked main,body.locked .pc-launcher,body.locked .pc-panel,body.locked .sta
   </section>
 
   <div id="results"></div>
+</main>
+
+<main id="auth-view" class="hidden">
+  <section class="terminal-block">
+    <div class="tb-dots"><span></span><span></span><span></span></div>
+    <p class="prompt">./auth --trace --last-login</p>
+    <h1>Auth <em>Pipeline</em><span class="cursor"></span></h1>
+    <p class="lede">How your last login was verified. Both palms went through the same stages, then each was compared with your enrolled samples to produce a <em>confidence score</em>.</p>
+    <p class="empty" id="ap-state" role="status"></p>
+  </section>
+
+  <div id="ap-results"></div>
 </main>
 
 <!-- chat widget -->
@@ -981,7 +1045,7 @@ async function callApi(){
 }
 
 /* nav */
-const setNav = id => ['upload', 'results'].forEach(n => {
+const setNav = id => ['upload', 'results', 'auth'].forEach(n => {
   const a = $('nav-' + n);
   n === id
     ? a.setAttribute('aria-current', 'page')
@@ -989,7 +1053,7 @@ const setNav = id => ['upload', 'results'].forEach(n => {
 });
 
 window.addEventListener('hashchange', () => {
-  setNav(location.hash === '#results-report' ? 'results' : 'upload');
+  setNav(location.hash === '#auth-pipeline' ? 'auth' : location.hash === '#results-report' ? 'results' : 'upload');
 });
 
 /* run */
@@ -1241,13 +1305,18 @@ runBtn.onclick = async () => {
     if (message) say('warn', message);
     window.scrollTo(0, 0);
   }
-  function unlock(user){
+  function unlock(user, scores){
     document.body.classList.remove('locked', 'checking');
     q('who').textContent = 'user: ' + ((user && (user.full_name || user.username)) || '');
     clearMsg();
     [q('login-username'), q('su-name'), q('su-username')].forEach(i => {i.value = ''});
     [...loginDrops, ...suLeft, ...suRight].forEach(d => d.reset());
     window.scrollTo(0, 0);
+    if (scores && scores.left && scores.right && typeof status === 'function') {
+      const p = v => (v * 100).toFixed(1) + '%';
+      status('done', 'authenticated · left ' + p(scores.left.score) + ' · right ' + p(scores.right.score));
+    }
+    document.dispatchEvent(new CustomEvent('palm:unlock', {detail: {user, scores}}));
   }
 
   /* any protected endpoint answering 401 means the session ended */
@@ -1355,7 +1424,7 @@ runBtn.onclick = async () => {
     btn.disabled = true; work.classList.remove('hidden');
     try {
       const data = await postForm(url, fd);
-      if (data.success) unlock(data.user);
+      if (data.success) unlock(data.user, data.scores);
       else say('err', failureText(data));
     } catch (err) {
       say('err', err.message);
@@ -1405,6 +1474,232 @@ runBtn.onclick = async () => {
       say('err', 'Could not reach the server. Check that the backend is running and that this page is served from it (not file://).');
     }
   })();
+})();
+</script>
+<script>
+/* ---- Auth Pipeline page: how the last login was verified ----
+   Filled from  GET /modules/auth_trace  (stored by the server when you log in).
+   Reuses the lab's el(), openBox() and titleCase() helpers. */
+(() => {
+  'use strict';
+  const q = id => document.getElementById(id);
+  const out = q('ap-results'), stateEl = q('ap-state');
+  const EMPTY = 'No login trace yet. Log in with your palms and every stage plus the confidence scores will appear here. If you just signed up, log out and log back in.';
+  let needsFetch = true, token = 0;
+
+  const pct = v => (v * 100).toFixed(1) + '%';
+  const pts = v => (v >= 0 ? '+' : '-') + Math.abs(v * 100).toFixed(1) + ' pts';
+  const setState = (text, isErr) => {
+    stateEl.textContent = text || '';
+    stateEl.className = isErr ? 'msg err' : 'empty';
+    stateEl.classList.toggle('hidden', !text);
+  };
+
+  /* ---- page routing: #auth-pipeline shows this page, everything else shows the lab ---- */
+  const onAuthPage = () => location.hash === '#auth-pipeline';
+  function route(){
+    const auth = onAuthPage();
+    q('auth-view').classList.toggle('hidden', !auth);
+    q('top').classList.toggle('hidden', auth);
+    window.scrollTo(0, 0);
+    if (!auth && location.hash.length > 1) {   /* the lab was hidden when the browser tried to jump to the anchor */
+      const t = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      if (t) t.scrollIntoView();
+    }
+    if (auth && needsFetch && !document.body.classList.contains('locked')) load();
+  }
+  window.addEventListener('hashchange', route);
+
+  /* a fresh login (or a page reload while logged in) means a new trace to fetch */
+  document.addEventListener('palm:unlock', () => {
+    needsFetch = true; token++;
+    out.replaceChildren(); setState('');
+    if (onAuthPage()) load();
+  });
+
+  /* ---- building blocks ---- */
+  function apBlock(title, prompt, ...children){
+    const s = el('section', 'terminal-block');
+    const dots = el('div', 'tb-dots'); dots.append(el('span'), el('span'), el('span'));
+    s.append(dots, el('div', 'tb-title', title));
+    if (prompt) s.append(el('p', 'prompt', prompt));
+    children.forEach(c => c && s.append(c));
+    out.append(s);
+    return s;
+  }
+  function metrics(list){
+    const m = el('div', 'metrics');
+    list.forEach(([k, v]) => {const d = el('div', 'metric'); d.append(el('b', '', String(v)), el('span', '', k)); m.append(d)});
+    return m;
+  }
+  function details(summary, text){
+    const d = el('details', 'ap-details');
+    d.append(el('summary', '', summary), el('pre', 'feature-json', text));
+    return d;
+  }
+  function gauge(side, p, threshold){
+    const g = el('div', 'gauge'), head = el('div', 'gauge-head');
+    head.append(el('span', 'meta', side + ' palm'), el('b', '', pct(p.score)), el('span', 'chip ' + (p.passed ? 'pass' : 'fail'), p.passed ? 'pass' : 'fail'));
+    const bar = el('div', 'gauge-bar' + (p.passed ? '' : ' fail')), fill = el('i'), tick = el('u');
+    tick.style.left = (threshold * 100) + '%'; tick.title = 'threshold ' + pct(threshold);
+    bar.append(fill, tick);
+    g.append(head, bar, el('div', 'gauge-note',
+      'threshold ' + pct(threshold) + ' · margin ' + pts(p.score - threshold) + ' · compared with ' + p.samples + ' enrolled sample' + (p.samples === 1 ? '' : 's')));
+    requestAnimationFrame(() => requestAnimationFrame(() => {fill.style.width = Math.max(0, Math.min(100, p.score * 100)) + '%'}));
+    return g;
+  }
+  function thumb(item, title, cap, small){
+    const f = el('figure', 'th' + (small ? ' sm' : '')), i = el('img');
+    i.src = item.src; i.alt = title; i.title = title; i.loading = 'lazy'; i.tabIndex = 0;
+    const zoom = () => openBox(item.src, title);
+    i.onclick = zoom;
+    i.onkeydown = e => {if (e.key === 'Enter' || e.key === ' ') {e.preventDefault(); zoom()}};
+    f.append(i, el('figcaption', '', cap));
+    return f;
+  }
+
+  /* ---- the page ---- */
+  function render(t){
+    out.replaceChildren();
+    const L = t.palms.left, R = t.palms.right, thr = t.threshold;
+    const lf = L.features || {}, rf = R.features || {};
+    const dims = (lf.combined && lf.combined.dimension) || (rf.combined && rf.combined.dimension) || 0;
+    const dim = (f, k) => (f[k] && f[k].dimension) || 0;
+    const weak = t.overall.weakest;
+
+    /* 1. verdict + confidence */
+    const v = el('div', 'verdict'), top = el('div', 'verdict-top');
+    const when = new Date(t.at);
+    top.append(
+      el('span', 'v-tag ' + (t.granted ? 'ok' : 'bad'), t.granted ? 'access granted' : 'access denied'),
+      el('span', 'v-meta', 'user: ' + (t.user.full_name || t.user.username) + ' (@' + t.user.username + ')'),
+      el('span', 'v-meta', (isNaN(when) ? t.at : when.toLocaleString()) + ' · ' + (t.elapsed_ms / 1000).toFixed(1) + ' s'));
+    const gauges = el('div', 'gauges');
+    gauges.append(gauge('left', L, thr), gauge('right', R, thr));
+    v.append(top, gauges, metrics([
+      ['overall confidence (weakest palm)', pct(t.overall.score)],
+      ['threshold', pct(thr)],
+      ['margin over threshold', pts(t.overall.margin)],
+      ['processing time', (t.elapsed_ms / 1000).toFixed(1) + ' s']
+    ]));
+    apBlock('authentication result', 'verify --both-palms', v);
+
+    /* 2. how it was decided */
+    const how = el('ol', 'how');
+    [
+      'Each palm image was checked for quality, the hand was located with landmarks, and the palm region was cropped, rotated upright and masked.',
+      'The palm was preprocessed and described by three texture features (LBP ' + dim(lf, 'lbp') + ', Gabor ' + dim(lf, 'gabor') + ' and GLCM ' + dim(lf, 'glcm') + ' values), combined into one vector of ' + dims + ' values.',
+      'That vector was compared with your enrolled samples (' + L.samples + ' left, ' + R.samples + ' right). The similarity score is the confidence shown above.',
+      'Access needs both palms at or above the ' + pct(thr) + ' threshold. The weaker palm was the ' + weak + ' palm at ' + pct(t.overall.score) + '.'
+    ].forEach(txt => how.append(el('li', '', txt)));
+    apBlock('how it was decided', 'explain --decision', how);
+
+    /* 3. stages: one row per stage, left and right palm side by side */
+    const trace = el('div', 'trace');
+    const head = el('div', 'trace-head');
+    head.append(el('span', '', 'stage'), el('span', '', 'left palm'), el('span', '', 'right palm'));
+    trace.append(head);
+    let n = 0;
+    const stagesOf = side => (t.palms[side].stages || {});
+    function addRow(label, sub, items, small){   /* items: {left:[{img,cap}], right:[...]} */
+      if (!['left', 'right'].some(s => (items[s] || []).some(x => x.img && x.img.src))) return;
+      const row = el('div', 'trace-row'), lab = el('div', 'trace-label');
+      lab.append(el('b', '', String(++n).padStart(2, '0')), document.createTextNode(label));
+      if (sub) lab.append(el('small', '', sub));
+      row.append(lab);
+      ['left', 'right'].forEach(side => {
+        const cell = el('div', 'trace-cell');
+        (items[side] || []).filter(x => x.img && x.img.src).forEach(x =>
+          cell.append(thumb(x.img, titleCase(side) + ' palm - ' + label + (x.name ? ' - ' + x.name : ''), x.cap, small)));
+        if (!cell.children.length) cell.append(el('span', 'empty', 'n/a'));
+        row.append(cell);
+      });
+      trace.append(row);
+    }
+    const one = key => {
+      const o = {};
+      ['left', 'right'].forEach(s => {const i = stagesOf(s)[key]; o[s] = i ? [{img: i, cap: i.width + '×' + i.height}] : []});
+      return o;
+    };
+    addRow('original', 'uploaded photo', one('original'));
+    addRow('landmarks', 'hand detected', one('annotated'));
+    addRow('palm roi', 'cropped region', one('roi'));
+    addRow('segmented', 'palm only', one('segmented'));
+    addRow('aligned', 'rotated upright', one('aligned'));
+    addRow('mask', 'palm mask', one('mask'));
+    const keys = [];
+    ['left', 'right'].forEach(s => (stagesOf(s).preprocessing || []).forEach(p => {if (!keys.some(k => k.key === p.key)) keys.push(p)}));
+    keys.forEach(k => {
+      const o = {};
+      ['left', 'right'].forEach(s => {
+        const p = (stagesOf(s).preprocessing || []).find(x => x.key === k.key);
+        o[s] = p && p.image ? [{img: p.image, cap: p.image.width + '×' + p.image.height}] : [];
+      });
+      addRow(k.key, 'preprocessing', o);
+    });
+    const feat = (s, k) => (t.palms[s].features || {})[k] || {};
+    addRow('lbp', 'texture pattern', {
+      left: feat('left', 'lbp').image ? [{img: feat('left', 'lbp').image, cap: 'lbp'}] : [],
+      right: feat('right', 'lbp').image ? [{img: feat('right', 'lbp').image, cap: 'lbp'}] : []
+    });
+    const multi = k => {
+      const o = {};
+      ['left', 'right'].forEach(s => {o[s] = (feat(s, k).images || []).map(i => ({img: i.image, cap: i.name, name: i.name}))});
+      return o;
+    };
+    addRow('gabor', 'filter responses', multi('gabor'), true);
+    addRow('glcm', 'co-occurrence maps', multi('glcm'), true);
+    apBlock('pipeline stages', 'trace --stages --side-by-side', trace);
+
+    /* 4. feature vectors */
+    const cols = el('div', 'feat-cols');
+    ['left', 'right'].forEach(s => {
+      const f = t.palms[s].features || {}, col = el('div', 'feat-col');
+      col.append(el('span', 'meta', s + ' palm'), metrics([
+        ['LBP values', dim(f, 'lbp')], ['Gabor values', dim(f, 'gabor')],
+        ['GLCM values', dim(f, 'glcm')], ['total values', dim(f, 'combined')]
+      ]));
+      const pv = f.combined && f.combined.preview;
+      if (pv) col.append(details('feature vector preview (first ' + pv.preview.length + ' values)',
+        '[' + pv.preview.map(x => Number(x).toFixed(4)).join(', ') + ']'));
+      cols.append(col);
+    });
+    apBlock('feature vectors', 'extract --lbp --gabor --glcm', cols);
+
+    /* 5. extra matching details, only if the matcher returned any */
+    const extra = ['left', 'right'].filter(s => t.palms[s].details && Object.keys(t.palms[s].details).length);
+    if (extra.length) {
+      const box = el('div');
+      extra.forEach(s => box.append(details(s + ' palm matching details', JSON.stringify(t.palms[s].details, null, 2))));
+      apBlock('matching details', 'show --matcher-output', box);
+    }
+
+    out.append(el('p', 'msg warn', 'Research prototype: the matching threshold is uncalibrated, so these scores show how the system decided, not how secure it is.'));
+  }
+
+  async function load(){
+    const my = ++token;
+    needsFetch = false;
+    setState('loading your last login trace...');
+    try {
+      const res = await fetch('/modules/auth_trace', {credentials: 'same-origin'});
+      let data = null;
+      try {data = await res.json()} catch (_) {}
+      if (my !== token) return;
+      if (!data || typeof data !== 'object') throw new Error('Invalid server response (HTTP ' + res.status + ').');
+      if (!data.success) throw new Error(typeof data.error === 'string' ? data.error : 'Could not load the trace.');
+      if (!data.trace) {out.replaceChildren(); setState(EMPTY); return}
+      setState('');
+      render(data.trace);
+    } catch (e) {
+      if (my !== token) return;
+      needsFetch = true;
+      out.replaceChildren();
+      setState(e.message, true);
+    }
+  }
+
+  route();
 })();
 </script>
 </body>

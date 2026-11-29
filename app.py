@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import re
 import secrets
@@ -6,6 +7,7 @@ import sqlite3
 import tempfile
 import time
 import uuid
+from datetime import datetime, timezone
 from functools import wraps
 
 import cv2 as cv
@@ -21,6 +23,7 @@ from modules.main_pipeline import main_pipeline
 from palm_auth.validation import validate
 from palm_auth.localization import localize
 from palm_auth.feature_extraction import extract_features
+from palm_auth.preprocess import preprocess
 from palm_auth.database import (
     connect as db_connect,
     initialize_database,
@@ -96,6 +99,9 @@ report_generator = None
 # Chatbot instances, one per palm analysis: {session_id: {"owner": user_id, "bot": PalmChatbot}}
 chatbot_sessions = {}
 
+# Pipeline trace of each user's last successful login: {user_id: trace}
+auth_traces = {}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -154,6 +160,227 @@ def make_json_safe(obj):
         return obj.item()
 
     return obj
+
+
+INSPECT_MAX_SIDE = 240  # thumbnail size of stage images sent to the browser
+
+PREPROCESS_STAGES = [
+    ("resized", "Resized Image"),
+    ("grayscale", "Grayscale Image"),
+    ("denoised", "Denoised Image"),
+    ("enhanced", "Enhanced Image"),
+    ("normalized", "Normalized Image"),
+]
+
+
+def is_image(a):
+    return isinstance(a, np.ndarray) and a.size > 0
+
+
+def to_uint8_for_view(img):
+    """Any numeric image -> uint8 for display (0..1 floats are scaled, other
+    ranges are min-max stretched)."""
+
+    if img.dtype == np.uint8:
+        return img
+
+    a = np.nan_to_num(img.astype(np.float32))
+    lo, hi = float(a.min()), float(a.max())
+
+    if lo >= 0 and hi <= 1:
+        a = a * 255.0
+    elif lo < 0 or hi > 255:
+        a = (a - lo) / (hi - lo) * 255.0 if hi > lo else np.zeros_like(a)
+
+    return np.clip(a, 0, 255).astype(np.uint8)
+
+
+def image_info(img, fmt="png", max_side=INSPECT_MAX_SIDE):
+    """Display-sized data URI plus the original size/dtype, or None if the
+    value is not a usable image. fmt="jpg" keeps photo-like stages small."""
+
+    if not is_image(img):
+        return None
+
+    height, width = img.shape[:2]
+    view = to_uint8_for_view(img)
+
+    if view.ndim == 3 and view.shape[2] == 1:
+        view = view[:, :, 0]
+
+    if view.ndim not in (2, 3) or (view.ndim == 3 and view.shape[2] not in (3, 4)):
+        return None
+
+    longest = max(height, width)
+
+    if longest > max_side:
+        scale = max_side / longest
+        view = cv.resize(
+            view,
+            (max(1, int(width * scale)), max(1, int(height * scale))),
+            interpolation=cv.INTER_AREA
+        )
+
+    if fmt == "jpg" and not (view.ndim == 3 and view.shape[2] == 4):
+        ok, buf = cv.imencode(".jpg", view, [int(cv.IMWRITE_JPEG_QUALITY), 88])
+        mime = "image/jpeg"
+    else:
+        ok, buf = cv.imencode(".png", view)
+        mime = "image/png"
+
+    if not ok:
+        return None
+
+    return {
+        "src": f"data:{mime};base64,{base64.b64encode(buf).decode('utf-8')}",
+        "width": int(width),
+        "height": int(height),
+        "dtype": str(img.dtype),
+    }
+
+
+def vec_preview(vec, n):
+    if not isinstance(vec, np.ndarray):
+        return None
+
+    flat = np.nan_to_num(np.ravel(vec).astype(np.float64))
+
+    return {
+        "shape": [int(x) for x in vec.shape],
+        "preview": np.round(flat[:n], 4).tolist(),
+    }
+
+
+def feature_dim(result, name, vec):
+    value = result.get(name)
+
+    if value is None:
+        value = int(vec.size) if isinstance(vec, np.ndarray) else 0
+
+    return value
+
+
+def image_list(images):
+    if not isinstance(images, dict):
+        return []
+
+    return [{"name": str(k), "image": image_info(v)} for k, v in images.items()]
+
+
+def compact_details(result):
+    """Whatever else compare_palm() returned besides the score, kept small and JSON-safe."""
+
+    extra = {}
+
+    for key, value in (result or {}).items():
+        if key == "score":
+            continue
+
+        if isinstance(value, np.ndarray) and value.size > 64:
+            value = f"array{tuple(value.shape)}"
+
+        extra[str(key)] = value
+
+    return json.loads(json.dumps(make_json_safe(extra), default=str))
+
+
+def palm_trace(stages):
+    """Thumbnails and dimensions for one palm's trip through the pipeline."""
+
+    result = stages["result"]
+    roi = stages["roi"]
+    selected = roi.get("roi")
+
+    pre = {}
+
+    if is_image(selected):
+        try:
+            out = preprocess(selected)
+
+            if isinstance(out, dict):
+                pre = out
+
+        except Exception:
+            app.logger.exception("preprocess() failed while building the auth trace")
+
+    lbp = result.get("lbp_features")
+    gabor = result.get("gabor_features")
+    glcm = result.get("glcm_features")
+    combined = result.get("feature_vector")
+
+    if combined is not None:
+        combined = np.nan_to_num(np.asarray(combined, dtype=np.float32))
+
+    return {
+        "stages": {
+            "original": image_info(stages["original"], "jpg"),
+            "annotated": image_info(stages["annotated"], "jpg"),
+            "roi": image_info(selected, "jpg"),
+            "segmented": image_info(roi.get("segmented_roi"), "jpg"),
+            "aligned": image_info(roi.get("aligned_roi"), "jpg"),
+            "mask": image_info(roi.get("aligned_mask")),
+            "preprocessing": [
+                {"key": key, "title": title, "image": image_info(pre.get(key), "jpg")}
+                for key, title in PREPROCESS_STAGES
+            ],
+        },
+        "features": {
+            "lbp": {
+                "image": image_info(result.get("lbp_image")),
+                "dimension": feature_dim(result, "lbp_dimension", lbp),
+            },
+            "gabor": {
+                "images": image_list(result.get("gabor_images")),
+                "dimension": feature_dim(result, "gabor_dimension", gabor),
+            },
+            "glcm": {
+                "images": image_list(result.get("glcm_images")),
+                "dimension": feature_dim(result, "glcm_dimension", glcm),
+            },
+            "combined": {
+                "dimension": feature_dim(result, "feature_dimension", combined),
+                "preview": vec_preview(combined, 50),
+            },
+        },
+    }
+
+
+def palm_entry(stages, result, samples):
+    entry = {
+        "score": float(result["score"]),
+        "passed": float(result["score"]) >= MATCH_THRESHOLD,
+        "samples": len(samples),
+        "details": compact_details(result),
+        "stages": {},
+        "features": {},
+    }
+
+    try:
+        entry.update(palm_trace(stages))
+
+    except Exception:
+        app.logger.exception("Could not build the pipeline trace for one palm")
+
+    return entry
+
+
+def build_auth_trace(user, username, palms, elapsed_ms):
+    weakest = min(("left", "right"), key=lambda side: palms[side]["score"])
+    score = palms[weakest]["score"]
+
+    return {
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "elapsed_ms": int(elapsed_ms),
+        "user": {"username": username, "full_name": user["full_name"]},
+        "threshold": float(MATCH_THRESHOLD),
+        "granted": all(p["passed"] for p in palms.values()),
+        "overall": {
+            "score": score,
+            "weakest": weakest,
+            "margin": score - float(MATCH_THRESHOLD),
+        },
+        "palms": palms,
+    }
 
 
 class AuthError(Exception):
@@ -216,23 +443,32 @@ def validate_image(image, label):
             detail = describe_validation(message)
             raise AuthError(f"{label}: image validation failed. {detail}".strip())
 
+        return message
+
     finally:
         if path and os.path.exists(path):
             os.remove(path)
 
 
-def process_palm(upload, side, label):
-    """Validate one palm image and return its LBP / Gabor / GLCM feature vectors."""
+def localize_image(image, label):
+    """localize() with its ValueErrors (e.g. "No hand detected") turned into
+    messages the user can act on."""
+
+    try:
+        return localize(image)
+
+    except ValueError as e:
+        raise AuthError(f"{label}: {e}.")
+
+
+def run_palm(upload, side, label):
+    """Validate one palm image, run the pipeline, and return
+    (LBP / Gabor / GLCM feature vectors, raw intermediate outputs for the trace)."""
 
     image = read_image(upload, label)
     validate_image(image, label)
 
-    try:
-        _annotated, rois = localize(image)
-
-    except ValueError as e:
-        # e.g. "No hand detected" - something the user can fix with a better photo
-        raise AuthError(f"{label}: {e}.")
+    annotated, rois = localize_image(image, label)
 
     candidates = [
         r for r in (rois or [])
@@ -269,11 +505,21 @@ def process_palm(upload, side, label):
     if any(k not in result for k in keys):
         raise AuthError(f"{label}: feature extraction did not return all three feature vectors.")
 
-    return {
+    features = {
         "lbp": np.asarray(result["lbp_features"], np.float32),
         "gabor": np.asarray(result["gabor_features"], np.float32),
         "glcm": np.asarray(result["glcm_features"], np.float32),
     }
+
+    stages = {"original": image, "annotated": annotated, "roi": roi, "result": result}
+
+    return features, stages
+
+
+def process_palm(upload, side, label):
+    """Feature vectors only (used by enrollment)."""
+
+    return run_palm(upload, side, label)[0]
 
 
 def normalize_username(value):
@@ -491,18 +737,17 @@ def auth_login():
             error="Access denied. Username not found."
         ), 401
 
-    try:
-        left_features = process_palm(left_upload, "left", "Left palm")
-        right_features = process_palm(right_upload, "right", "Right palm")
+    started = time.time()
 
-        left_result = compare_palm(
-            left_features,
-            get_palm_samples(user["id"], "left", DB_PATH)
-        )
-        right_result = compare_palm(
-            right_features,
-            get_palm_samples(user["id"], "right", DB_PATH)
-        )
+    try:
+        left_features, left_stages = run_palm(left_upload, "left", "Left palm")
+        right_features, right_stages = run_palm(right_upload, "right", "Right palm")
+
+        left_samples = get_palm_samples(user["id"], "left", DB_PATH)
+        right_samples = get_palm_samples(user["id"], "right", DB_PATH)
+
+        left_result = compare_palm(left_features, left_samples)
+        right_result = compare_palm(right_features, right_samples)
 
     except AuthError as e:
         return jsonify(success=False, error=str(e)), 400
@@ -536,13 +781,33 @@ def auth_login():
             scores=visible_scores(scores)
         ), 401
 
+    elapsed_ms = (time.time() - started) * 1000
+
     failed_logins.pop(key, None)
     start_session(user["id"], username, user["full_name"])
 
+    # Keep the whole pipeline trace for the "Auth Pipeline" page. A failure to
+    # build it must never block a login that already succeeded.
+    try:
+        auth_traces[user["id"]] = build_auth_trace(
+            user,
+            username,
+            {
+                "left": palm_entry(left_stages, left_result, left_samples),
+                "right": palm_entry(right_stages, right_result, right_samples),
+            },
+            elapsed_ms
+        )
+
+    except Exception:
+        app.logger.exception("Could not build the auth trace")
+        auth_traces.pop(user["id"], None)
+
+    # The user is in, so showing the scores reveals nothing an attacker could use.
     return jsonify(
         success=True,
         user=current_user(),
-        scores=visible_scores(scores)
+        scores=scores
     )
 
 
@@ -552,10 +817,27 @@ def auth_logout():
 
     if user_id is not None:
         drop_chat_sessions(user_id)
+        auth_traces.pop(user_id, None)
 
     session.clear()
 
     return jsonify(success=True)
+
+
+# ---------------------------------------------------------------------------
+# Auth pipeline page (login required): the trace of the user's last login
+# ---------------------------------------------------------------------------
+
+@app.get("/modules/auth_trace")
+@login_required
+def auth_trace():
+    """Stages, scores and decision of this user's last login (null if there is
+    none yet, e.g. right after signup or a server restart)."""
+
+    return jsonify(
+        success=True,
+        trace=make_json_safe(auth_traces.get(session["user_id"]))
+    )
 
 
 # ---------------------------------------------------------------------------
