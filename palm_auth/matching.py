@@ -1,6 +1,6 @@
 import numpy as np
 
-# DEVELOPMENT STARTING VALUE ONLY. Calibrate with genuine and impostor test data.
+# DEVELOPMENT STARTING VALUE ONLY. Calibrate with genuine and impostor test data. - this is fine for now
 MATCH_THRESHOLD = 0.90
 GROUPS = ("lbp", "gabor", "glcm")
 
