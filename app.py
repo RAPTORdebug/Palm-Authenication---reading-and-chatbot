@@ -603,6 +603,16 @@ def index():
     )
 
 
+@app.get("/favicon.ico")
+def favicon():
+    # Browsers ask for /favicon.ico at the site root; the file lives in static/.
+    return send_from_directory(
+        app.static_folder,
+        "favicon.ico",
+        mimetype="image/vnd.microsoft.icon"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Authentication
 # ---------------------------------------------------------------------------
